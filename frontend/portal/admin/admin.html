@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HiPet Admin Portal - Quản Trị Hệ Thống</title>
+    
+    <!-- Favicon -->
+    <link rel="icon" type="image/x-icon" href="../../images/favicon.ico">
+    
+    <!-- External Libraries -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.min.js"></script>
+    
+    <!-- Internal Styles -->
+    <link rel="stylesheet" href="admin.css">
+    
+    <!-- Meta for SEO -->
+    <meta name="description" content="HiPet Admin Portal - Hệ thống quản trị toàn diện">
+    <meta name="keywords" content="HiPet, admin, management, pet care">
+    <meta name="author" content="HiPet Team">
+</head>
+<body>
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="loading-overlay">
+        <div class="loading-spinner">
+            <i class="fas fa-paw fa-spin"></i>
+            <p>Đang tải...</p>
+        </div>
+    </div>
+
+    <!-- Login Screen -->
+    <div id="loginScreen" class="login-screen">
+        <div class="login-container">
+            <div class="login-header">
+                <div class="login-logo">
+                    <i class="fas fa-user-shield"></i>
+                    <span>HiPet Admin</span>
+                </div>
+                <h1>Đăng Nhập Quản Trị</h1>
+                <p>Vui lòng đăng nhập để truy cập hệ thống quản trị</p>
+            </div>
+
+            <form id="loginForm" class="login-form">
+                <div class="form-group">
+                    <label for="username" class="form-label">
+                        <i class="fas fa-user"></i>
+                        Tên đăng nhập
+                    </label>
+                    <input type="text" id="username" class="form-input" placeholder="Nhập tên đăng nhập" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="password" class="form-label">
+                        <i class="fas fa-lock"></i>
+                        Mật khẩu
+                    </label>
+                    <div class="password-input">
+                        <input type="password" id="password" class="form-input" placeholder="Nhập mật khẩu" required>
+                        <button type="button" id="passwordToggle" class="password-toggle">
+                            <i class="fas fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <button type="submit" id="loginBtn" class="btn btn-primary btn-login">
+                    <span>Đăng Nhập</span>
+                    <div class="btn-spinner hidden">
+                        <i class="fas fa-spinner fa-spin"></i>
+                    </div>
+                </button>
+            </form>
+
+            <div class="login-footer">
+                <p>
+                    <i class="fas fa-shield-alt"></i>
+                    Hệ thống bảo mật cao cấp
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Admin Dashboard -->
+    <div id="dashboard" class="admin-dashboard hidden">
+        <!-- Header -->
+        <header class="dashboard-header">
+            <div class="header-left">
+                <button id="sidebarToggle" class="sidebar-toggle" aria-label="Toggle Sidebar">
+                    <i class="fas fa-bars"></i>
+                </button>
+                <div class="header-logo">
+                    <i class="fas fa-user-shield"></i>
+                    <span>HiPet Admin</span>
+                </div>
+            </div>
+
+            <div class="header-center">
+                <div class="search-bar">
+                    <i class="fas fa-search"></i>
+                    <input type="text" id="searchInput" placeholder="Tìm kiếm người dùng, thú cưng...">
+                </div>
+            </div>
+
+            <div class="header-right">
+                <div class="header-stats">
+                    <div class="stat-item">
+                        <span id="onlineUsers">0</span>
+                        <small>Online</small>
+                    </div>
+                    <div class="stat-item">
+                        <span id="pendingTickets">0</span>
+                        <small>Pending</small>
+                    </div>
+                </div>
+
+                <div class="header-user">
+                    <div class="user-avatar">
+                        <i class="fas fa-user-circle"></i>
+                    </div>
+                    <div class="user-info">
+                        <span id="userName">Admin</span>
+                        <small id="userRole">System Administrator</small>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <nav class="sidebar-menu">
+                <a href="#" class="sidebar-item active" data-section="dashboard">
+                    <i class="fas fa-tachometer-alt"></i>
+                    <span>Dashboard</span>
+                </a>
+                <a href="#" class="sidebar-item" data-section="users">
+                    <i class="fas fa-users"></i>
+                    <span>Users</span>
+                </a>
+                <a href="#" class="sidebar-item" data-section="pets">
+                    <i class="fas fa-paw"></i>
+                    <span>Pets</span>
+                </a>
+                <a href="#" class="sidebar-item" data-section="transactions">
+                    <i class="fas fa-credit-card"></i>
+                    <span>Transactions</span>
+                </a>
+                <a href="#" class="sidebar-item" data-section="support">
+                    <i class="fas fa-headset"></i>
+                    <span>Support</span>
+                    <span class="badge" id="supportBadge">0</span>
+                </a>
+                <a href="#" class="sidebar-item" data-section="system">
+                    <i class="fas fa-server"></i>
+                    <span>System</span>
+                </a>
+                <a href="#" class="sidebar-item" data-section="reports">
+                    <i class="fas fa-chart-line"></i>
+                    <span>Reports</span>
+                </a>
+                <a href="#" class="sidebar-item" data-section="settings">
+                    <i class="fas fa-cog"></i>
+                    <span>Settings</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <button id="logoutBtn" class="btn btn-secondary logout-btn">
+                    <i class="fas fa-sign-out-alt"></i>
+                    <span>Đăng Xuất</span>
+                </button>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Dashboard Section -->
+            <section id="dashboardSection" class="content-section active">
+                <div class="section-header">
+                    <h2>
+                        <i class="fas fa-tachometer-alt"></i>
+                        Admin Dashboard
+                    </h2>
+                    <div class="section-actions">
+                        <div class="filter-group">
+                            <select class="filter-select">
+                                <option>Hôm nay</option>
+                                <option>7 ngày</option>
+                                <option>30 ngày</option>
+                            </select>
+                            <button class="btn btn-primary">
+                                <i class="fas fa-refresh"></i>
+                                Refresh
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Stats Grid -->
+                <div class="stats-grid">
+                    <div class="stat-card" id="totalUsers">
+                        <div class="stat-icon">
+                            <i class="fas fa-users"></i>
+                        </div>
+                        <div class="stat-content">
+                            <h3>0</h3>
+                            <p>Total Users</p>
+                            <span class="stat-change positive">+8.5%</span>
+                        </div>
+                    </div>
+
+                    <div class="stat-card" id="totalPets">
+                        <div class="stat-icon">
+                            <i class="fas fa-paw"></i>
+                        </div>
+                        <div class="stat-content">
+                            <h3>0</h3>
+                            <p>Total Pets</p>
+                            <span class="stat-change positive">+12.3%</span>
+                        </div>
+                    </div>
+
+                    <div class="stat-card" id="monthlyRevenue">
+                        <div class="stat-icon">
+                            <i class="fas fa-dollar-sign"></i>
+                        </div>
+                        <div class="stat-content">
+                            <h3>$0</h3>
+                            <p>Monthly Revenue</p>
+                            <span class="stat-change positive">+15.7%</span>
+                        </div>
+                    </div>
+
+                    <div class="stat-card" id="activeSessions">
+                        <div class="stat-icon">
+                            <i class="fas fa-wifi"></i>
+                        </div>
+                        <div class="stat-content">
+                            <h3>0</h3>
+                            <p>Active Sessions</p>
+                            <span class="stat-change negative">-2.1%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Charts Grid -->
+                <div class="charts-grid">
+                    <div class="chart-card">
+                        <div class="chart-header">
+                            <h3>User Growth</h3>
+                            <select class="filter-select">
+                                <option>6 tháng</option>
+                                <option>1 năm</option>
+                                <option>2 năm</option>
+                            </select>
+                        </div>
+                        <div class="chart-container">
+                            <canvas id="userGrowthChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="chart-card">
+                        <div class="chart-header">
+                            <h3>Revenue Trends</h3>
+                            <select class="filter-select">
+                                <option>6 tháng</option>
+                                <option>1 năm</option>
+                                <option>2 năm</option>
+                            </select>
+                        </div>
+                        <div class="chart-container">
+                            <canvas id="revenueChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- System Status -->
+                <div class="system-status-grid">
+                    <div class="status-card">
+                        <div class="status-header">
+                            <h3>
+                                <i class="fas fa-server"></i>
+                                System Status
+                            </h3>
+                        </div>
+                        <div class="status-items">
+                            <div class="status-item">
+                                <span class="status-label">Database</span>
+                                <span class="status-value online" data-status="database">Online</span>
+                            </div>
+                            <div class="status-item">
+                                <span class="status-label">API Server</span>
+                                <span class="status-value online" data-status="api">Online</span>
+                            </div>
+                            <div class="status-item">
+                                <span class="status-label">File Storage</span>
+                                <span class="status-value online" data-status="storage">Online</span>
+                            </div>
+                            <div class="status-item">
+                                <span class="status-label">Email Service</span>
+                                <span class="status-value online" data-status="email">Online</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Users Section -->
+            <section id="usersSection" class="content-section">
+                <div class="section-header">
+                    <h2>
+                        <i class="fas fa-users"></i>
+                        User Management
+                    </h2>
+                    <div class="section-actions">
+                        <button class="btn btn-primary">
+                            <i class="fas fa-plus"></i>
+                            Add User
+                        </button>
+                    </div>
+                </div>
+
+                <div class="data-table-container">
+                    <table class="data-table" id="usersTable">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Username</th>
+                                <th>Email</th>
+                                <th>Status</th>
+                                <th>Created</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Data will be populated by JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Pets Section -->
+            <section id="petsSection" class="content-section">
+                <div class="section-header">
+                    <h2>
+                        <i class="fas fa-paw"></i>
+                        Pet Management
+                    </h2>
+                    <div class="section-actions">
+                        <button class="btn btn-primary">
+                            <i class="fas fa-plus"></i>
+                            Add Pet
+                        </button>
+                    </div>
+                </div>
+
+                <div class="data-table-container">
+                    <table class="data-table" id="petsTable">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Name</th>
+                                <th>Type</th>
+                                <th>Breed</th>
+                                <th>Owner</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Data will be populated by JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Transactions Section -->
+            <section id="transactionsSection" class="content-section">
+                <div class="section-header">
+                    <h2>
+                        <i class="fas fa-credit-card"></i>
+                        Transaction Management
+                    </h2>
+                    <div class="section-actions">
+                        <div class="filter-group">
+                            <select class="filter-select">
+                                <option>All Transactions</option>
+                                <option>Completed</option>
+                                <option>Pending</option>
+                                <option>Failed</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="data-table-container">
+                    <table class="data-table" id="transactionsTable">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>User</th>
+                                <th>Type</th>
+                                <th>Amount</th>
+                                <th>Status</th>
+                                <th>Date</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Data will be populated by JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Support Section -->
+            <section id="supportSection" class="content-section">
+                <div class="section-header">
+                    <h2>
+                        <i class="fas fa-headset"></i>
+                        Support Management
+                    </h2>
+                    <div class="section-actions">
+                        <div class="filter-group">
+                            <select class="filter-select">
+                                <option>All Tickets</option>
+                                <option>Open</option>
+                                <option>In Progress</option>
+                                <option>Resolved</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="data-table-container">
+                    <table class="data-table" id="supportTable">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Subject</th>
+                                <th>User</th>
+                                <th>Priority</th>
+                                <th>Status</th>
+                                <th>Created</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Data will be populated by JavaScript -->
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- System Section -->
+            <section id="systemSection" class="content-section">
+                <div class="placeholder-content">
+                    <i class="fas fa-server"></i>
+                    <h3>System Management</h3>
+                    <p>System management tools will be implemented here</p>
+                </div>
+            </section>
+
+            <!-- Reports Section -->
+            <section id="reportsSection" class="content-section">
+                <div class="placeholder-content">
+                    <i class="fas fa-chart-line"></i>
+                    <h3>Reports & Analytics</h3>
+                    <p>Advanced reporting and analytics will be implemented here</p>
+                </div>
+            </section>
+
+            <!-- Settings Section -->
+            <section id="settingsSection" class="content-section">
+                <div class="settings-content">
+                    <div class="settings-group">
+                        <h3>System Settings</h3>
+                        <div class="setting-item">
+                            <label>Maintenance mode</label>
+                            <input type="checkbox">
+                        </div>
+                        <div class="setting-item">
+                            <label>User registration</label>
+                            <input type="checkbox" checked>
+                        </div>
+                        <div class="setting-item">
+                            <label>Email notifications</label>
+                            <input type="checkbox" checked>
+                        </div>
+                    </div>
+
+                    <div class="settings-group">
+                        <h3>Security Settings</h3>
+                        <div class="setting-item">
+                            <label>Two-factor authentication</label>
+                            <input type="checkbox" checked>
+                        </div>
+                        <div class="setting-item">
+                            <label>Session timeout (minutes)</label>
+                            <input type="number" value="30" min="5" max="480">
+                        </div>
+                    </div>
+
+                    <div class="settings-actions">
+                        <button class="btn btn-primary">Save Changes</button>
+                        <button class="btn btn-secondary">Reset to Default</button>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- JavaScript -->
+    <script src="admin.js"></script>
+</body>
+</html>

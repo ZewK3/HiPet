@@ -106,9 +106,21 @@
                                         <i class="fas fa-user"></i>
                                         <span>Hồ sơ cá nhân</span>
                                     </div>
+                                    <div class="dropdown-item" onclick="showModal('sell-pet-modal')">>
+                                        <i class="fas fa-plus-circle"></i>
+                                        <span>Đăng bán</span>
+                                    </div>
                                     <div class="dropdown-item" onclick="showMyPets()">
-                                        <i class="fas fa-heart"></i>
+                                        <i class="fas fa-paw"></i>
                                         <span>Thú cưng của tôi</span>
+                                    </div>
+                                    <div class="dropdown-item" onclick="showFavorites()">
+                                        <i class="fas fa-heart"></i>
+                                        <span>Yêu thích</span>
+                                    </div>
+                                    <div class="dropdown-item" onclick="showCart()">
+                                        <i class="fas fa-shopping-cart"></i>
+                                        <span>Giỏ hàng</span>
                                     </div>
                                     <div class="dropdown-item" onclick="showWallet()">
                                         <i class="fas fa-wallet"></i>
@@ -541,32 +553,26 @@
                                     <input type="text" id="pet-name" name="name" placeholder="VD: Lucky, Miu..." required>
                                 </div>
                                 <div class="form-group">
-                                    <label for="pet-category">Danh mục *</label>
-                                    <select id="pet-category" name="category" required>
-                                        <option value="">Chọn danh mục</option>
-                                        <option value="dog">🐕 Chó</option>
-                                        <option value="cat">🐱 Mèo</option>
-                                        <option value="bird">🐦 Chim</option>
-                                        <option value="fish">🐠 Cá</option>
-                                        <option value="reptile">🦎 Bò sát</option>
-                                        <option value="small_animal">🐹 Động vật nhỏ</option>
-                                        <option value="other">🐾 Khác</option>
+                                    <label for="pet-species">Chủng loại *</label>
+                                    <select id="pet-species" name="species" required>
+                                        <option value="">Chọn chủng loại</option>
+                                        <option value="Chó">🐕 Chó</option>
+                                        <option value="Mèo">🐱 Mèo</option>
+                                        <option value="Chim">🐦 Chim</option>
+                                        <option value="Cá">🐠 Cá</option>
+                                        <option value="Hamster">🐹 Hamster</option>
+                                        <option value="Thỏ">� Thỏ</option>
+                                        <option value="Rùa">🐢 Rùa</option>
+                                        <option value="Khác">🐾 Khác</option>
                                     </select>
                                 </div>
                             </div>
                             
                             <div class="form-row">
                                 <div class="form-group">
-                                    <label for="pet-type">Loại/Giống *</label>
-                                    <input type="text" id="pet-type" name="type" placeholder="VD: Golden Retriever" required>
+                                    <label for="pet-breed">Giống loài *</label>
+                                    <input type="text" id="pet-breed" name="breed" placeholder="VD: Mèo Anh lông ngắn, Golden Retriever" required>
                                 </div>
-                                <div class="form-group">
-                                    <label for="pet-breed">Giống chi tiết</label>
-                                    <input type="text" id="pet-breed" name="breed" placeholder="VD: Golden Retriever thuần chủng">
-                                </div>
-                            </div>
-                            
-                            <div class="form-row">
                                 <div class="form-group">
                                     <label for="pet-gender">Giới tính</label>
                                     <select id="pet-gender" name="gender">
@@ -575,27 +581,18 @@
                                         <option value="female">♀️ Cái</option>
                                     </select>
                                 </div>
-                                <div class="form-group">
-                                    <label for="pet-age">Tuổi</label>
-                                    <input type="number" id="pet-age" name="age" min="0" max="100" placeholder="6">
-                                </div>
                             </div>
                             
                             <div class="form-row">
+                                <div class="form-group">
+                                    <label for="pet-age">Tuổi (tháng/năm)</label>
+                                    <input type="number" id="pet-age" name="age" min="0" max="300" placeholder="6">
+                                </div>
                                 <div class="form-group">
                                     <label for="pet-age-unit">Đơn vị tuổi</label>
                                     <select id="pet-age-unit" name="age_unit">
                                         <option value="months" selected>Tháng</option>
                                         <option value="years">Năm</option>
-                                    </select>
-                                </div>
-                                <div class="form-group">
-                                    <label for="pet-size-category">Kích thước</label>
-                                    <select id="pet-size-category" name="size_category">
-                                        <option value="small">Nhỏ</option>
-                                        <option value="medium" selected>Trung bình</option>
-                                        <option value="large">Lớn</option>
-                                        <option value="giant">Rất lớn</option>
                                     </select>
                                 </div>
                             </div>
@@ -606,19 +603,10 @@
                             <h4><i class="fas fa-heart"></i> Thông tin sức khỏe</h4>
                             <div class="form-row">
                                 <div class="form-group">
-                                    <label for="pet-vaccination-status">Tình trạng tiêm chủng</label>
-                                    <select id="pet-vaccination-status" name="vaccination_status">
-                                        <option value="unknown" selected>Không rõ</option>
-                                        <option value="up_to_date">Đã tiêm đầy đủ</option>
-                                        <option value="partial">Tiêm một phần</option>
-                                        <option value="none">Chưa tiêm</option>
-                                    </select>
-                                </div>
-                                <div class="form-group">
-                                    <label for="pet-health-certificate">Giấy chứng nhận sức khỏe</label>
-                                    <select id="pet-health-certificate" name="health_certificate">
-                                        <option value="0" selected>Không có</option>
-                                        <option value="1">Có</option>
+                                    <label for="pet-vaccinated">Đã tiêm chủng?</label>
+                                    <select id="pet-vaccinated" name="vaccinated">
+                                        <option value="0" selected>Chưa tiêm / Không rõ</option>
+                                        <option value="1">Đã tiêm chủng</option>
                                     </select>
                                 </div>
                             </div>
@@ -629,35 +617,65 @@
                             <h4><i class="fas fa-dollar-sign"></i> Thông tin bán</h4>
                             <div class="form-row">
                                 <div class="form-group">
-                                    <label for="pet-price">Giá bán *</label>
+                                    <label for="pet-price">Giá bán (VNĐ) *</label>
                                     <input type="number" id="pet-price" name="price" min="0" placeholder="500000" required>
                                 </div>
                                 <div class="form-group">
-                                    <label for="pet-currency">Tiền tệ</label>
-                                    <select id="pet-currency" name="currency">
-                                        <option value="VND" selected>VND</option>
-                                        <option value="USD">USD</option>
-                                    </select>
+                                    <label for="pet-quantity">Số lượng</label>
+                                    <input type="number" id="pet-quantity" name="quantity" min="1" max="100" value="1" placeholder="1">
                                 </div>
                             </div>
                             
                             <div class="form-row">
                                 <div class="form-group">
                                     <label for="pet-location">Tỉnh/Thành phố</label>
-                                    <input type="text" id="pet-location" name="location" placeholder="VD: Hà Nội">
+                                    <input type="text" id="pet-location" name="location" placeholder="VD: Hà Nội, TP Hồ Chí Minh">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Description -->
+                        <div class="form-section">
+                            <h4><i class="fas fa-align-left"></i> Mô tả</h4>
+                                        <option value="years">Năm</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Health Information -->
+                        <div class="form-section">
+                            <h4><i class="fas fa-heart"></i> Thông tin sức khỏe</h4>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="pet-vaccinated">Đã tiêm chủng?</label>
+                                    <select id="pet-vaccinated" name="vaccinated">
+                                        <option value="0" selected>Chưa tiêm / Không rõ</option>
+                                        <option value="1">Đã tiêm chủng</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Price & Location -->
+                        <div class="form-section">
+                            <h4><i class="fas fa-dollar-sign"></i> Thông tin bán</h4>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="pet-price">Giá bán (VNĐ) *</label>
+                                    <input type="number" id="pet-price" name="price" min="0" placeholder="500000" required>
                                 </div>
                                 <div class="form-group">
-                                    <label for="pet-city">Quận/Huyện</label>
-                                    <input type="text" id="pet-city" name="city" placeholder="VD: Ba Đình">
+                                    <label for="pet-quantity">Số lượng</label>
+                                    <input type="number" id="pet-quantity" name="quantity" min="1" max="100" value="1" placeholder="1">
                                 </div>
                             </div>
                             
-                            <div class="form-group">
-                                <label for="pet-negotiable">Có thể thương lượng</label>
-                                <select id="pet-negotiable" name="negotiable">
-                                    <option value="1" selected>Có</option>
-                                    <option value="0">Không</option>
-                                </select>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="pet-location">Tỉnh/Thành phố</label>
+                                    <input type="text" id="pet-location" name="location" placeholder="VD: Hà Nội, TP Hồ Chí Minh">
+                                </div>
                             </div>
                         </div>
 
@@ -668,13 +686,6 @@
                                 <label for="pet-description">Mô tả chi tiết</label>
                                 <textarea id="pet-description" name="description" rows="4" 
                                     placeholder="Mô tả tính cách, sức khỏe, đặc điểm nổi bật..."></textarea>
-                            </div>
-                            
-                            <div class="form-group">
-                                <label for="pet-tags">Tags (từ khóa)</label>
-                                <input type="text" id="pet-tags" name="tags" 
-                                    placeholder="VD: cute, friendly, trained (cách nhau bằng dấu phẩy)">
-                                <small class="form-help">Giúp khách hàng dễ tìm thấy thú cưng của bạn</small>
                             </div>
                         </div>
 
@@ -828,18 +839,61 @@
         </div>
     </div>
 
-    <!-- Chat Widget -->
-    <div class="chat-widget" id="chat-widget" style="display: none;">
+    <!-- Support Chat Popup -->
+    <div id="support-chat-popup" class="chat-popup" style="display: none;">
+        <!-- Chat Header -->
         <div class="chat-header">
-            <h4>Tin nhắn</h4>
-            <button class="chat-close" onclick="toggleChat()">&times;</button>
+            <div class="chat-avatar">
+                <img src="images/default-avatar.svg" alt="Support">
+                <span class="status-dot"></span>
+            </div>
+            <div class="chat-info">
+                <h4>Hỗ trợ khách hàng</h4>
+                <span id="connection-status">Trực tuyến</span>
+                <div class="chat-status default">
+                    <i class="fas fa-comments"></i> Hỗ trợ trực tuyến
+                </div>
+            </div>
+            <div class="chat-controls">
+                <button onclick="minimizeChat()" title="Thu nhỏ"><i class="fas fa-minus"></i></button>
+                <button onclick="closeSupportChat()" title="Đóng"><i class="fas fa-times"></i></button>
+            </div>
         </div>
-        <div class="chat-messages" id="chat-messages">
-            <!-- Messages will be loaded here -->
+
+        <!-- Chat Messages -->
+        <div class="chat-messages" id="support-chat-messages">
+            <div class="welcome-message">
+                <p>👋 Xin chào! Chúng tôi có thể hỗ trợ gì cho bạn?</p>
+            </div>
         </div>
+
+        <!-- Typing Indicator -->
+        <div id="typing-indicator" class="typing-indicator" style="display: none;">
+            <span></span><span></span><span></span>
+        </div>
+
+        <!-- Quick Actions -->
+        <div class="quick-actions" id="quick-actions">
+            <button onclick="quickMessage('Tôi cần hỗ trợ về tài khoản')">👤 Tài khoản</button>
+            <button onclick="quickMessage('Tôi có vấn đề về thanh toán')">💳 Thanh toán</button>
+            <button onclick="quickMessage('Tôi cần hỗ trợ đăng tin')">➕ Đăng tin</button>
+            <button onclick="quickMessage('Tôi gặp lỗi kỹ thuật')">🐛 Lỗi kỹ thuật</button>
+            <button onclick="createNewSupportTicket()" class="create-ticket-btn">🎫 Tạo ticket hỗ trợ</button>
+        </div>
+
+        <!-- Guest Form -->
+        <div id="guest-form" class="guest-form" style="display: none;">
+            <h4>Bắt đầu trò chuyện</h4>
+            <input type="text" id="guest-name" placeholder="Nhập tên của bạn..." maxlength="30" 
+                   onkeypress="if(event.key==='Enter') startGuestChat()">
+            <button onclick="startGuestChat()">Bắt đầu</button>
+        </div>
+
+        <!-- Chat Input -->
         <div class="chat-input">
-            <input type="text" id="chat-input" placeholder="Nhập tin nhắn...">
-            <button onclick="sendMessage()"><i class="fas fa-paper-plane"></i></button>
+            <input type="text" id="support-message-input" placeholder="Nhập tin nhắn..." 
+                   onkeypress="if(event.key==='Enter') sendSupportMessage()">
+            <button onclick="sendSupportMessage()"><i class="fas fa-paper-plane"></i></button>
         </div>
     </div>
 
@@ -899,17 +953,178 @@
         </div>
     </section>
 
+    <!-- Help Center Section -->
+    <section class="help-center-section" id="help-center">
+        <div class="help-center-bg">
+            <div class="help-center-particles">
+                <div class="particle"></div>
+                <div class="particle"></div>
+                <div class="particle"></div>
+                <div class="particle"></div>
+                <div class="particle"></div>
+            </div>
+        </div>
+        <div class="container">
+            <div class="help-center-hero">
+                <div class="help-center-icon">
+                    <i class="fas fa-hands-helping"></i>
+                </div>
+                <h2>Trung tâm trợ giúp</h2>
+                <p class="help-center-subtitle">Chúng tôi luôn sẵn sàng hỗ trợ bạn 24/7</p>
+            </div>
+
+            <!-- Modern Search Bar -->
+            <div class="kb-search-modern">
+                <div class="search-container">
+                    <div class="search-icon">
+                        <i class="fas fa-search"></i>
+                    </div>
+                    <input type="text" 
+                           id="kb-search-input" 
+                           placeholder="Tìm kiếm câu trả lời cho thắc mắc của bạn..."
+                           class="search-input-modern">
+                    <button class="search-btn-modern" onclick="performKnowledgeBaseSearch()">
+                        Tìm kiếm
+                    </button>
+                </div>
+                <div class="search-suggestions-modern" id="kb-search-suggestions" style="display: none;">
+                    <!-- Search suggestions will appear here -->
+                </div>
+            </div>
+
+            <!-- Quick Actions -->
+            <div class="quick-actions">
+                <div class="quick-action-item" onclick="openSupportChat()">
+                    <div class="quick-action-icon">
+                        <i class="fas fa-comments"></i>
+                    </div>
+                    <span>Chat trực tiếp</span>
+                </div>
+                <div class="quick-action-item" onclick="scrollToSection('faq')">
+                    <div class="quick-action-icon">
+                        <i class="fas fa-question-circle"></i>
+                    </div>
+                    <span>FAQ thường gặp</span>
+                </div>
+                <div class="quick-action-item" onclick="openContactForm()">
+                    <div class="quick-action-icon">
+                        <i class="fas fa-envelope"></i>
+                    </div>
+                    <span>Gửi yêu cầu</span>
+                </div>
+            </div>
+
+            <!-- Knowledge Base Categories -->
+            <div class="kb-categories-modern">
+                <h3>
+                    <i class="fas fa-layer-group"></i>
+                    Chủ đề hỗ trợ
+                </h3>
+                <div class="kb-category-grid-modern">
+                    <div class="kb-category-card" data-category="account" onclick="loadKnowledgeBaseCategory('account')">
+                        <div class="category-header">
+                            <div class="category-icon">
+                                <i class="fas fa-user-circle"></i>
+                            </div>
+                            <div class="category-badge">
+                                <span id="account-count">0</span>
+                            </div>
+                        </div>
+                        <h4>Tài khoản</h4>
+                        <p>Đăng ký, đăng nhập, quản lý profile</p>
+                        <div class="category-arrow">
+                            <i class="fas fa-arrow-right"></i>
+                        </div>
+                    </div>
+
+                    <div class="kb-category-card" data-category="pets" onclick="loadKnowledgeBaseCategory('pets')">
+                        <div class="category-header">
+                            <div class="category-icon">
+                                <i class="fas fa-paw"></i>
+                            </div>
+                            <div class="category-badge">
+                                <span id="pets-count">0</span>
+                            </div>
+                        </div>
+                        <h4>Thú cưng</h4>
+                        <p>Đăng bán, mua bán, chăm sóc thú cưng</p>
+                        <div class="category-arrow">
+                            <i class="fas fa-arrow-right"></i>
+                        </div>
+                    </div>
+
+                    <div class="kb-category-card" data-category="payment" onclick="loadKnowledgeBaseCategory('payment')">
+                        <div class="category-header">
+                            <div class="category-icon">
+                                <i class="fas fa-credit-card"></i>
+                            </div>
+                            <div class="category-badge">
+                                <span id="payment-count">0</span>
+                            </div>
+                        </div>
+                        <h4>Thanh toán</h4>
+                        <p>Nạp tiền, rút tiền, giao dịch an toàn</p>
+                        <div class="category-arrow">
+                            <i class="fas fa-arrow-right"></i>
+                        </div>
+                    </div>
+
+                    <div class="kb-category-card" data-category="safety" onclick="loadKnowledgeBaseCategory('safety')">
+                        <div class="category-header">
+                            <div class="category-icon">
+                                <i class="fas fa-shield-alt"></i>
+                            </div>
+                            <div class="category-badge">
+                                <span id="safety-count">0</span>
+                            </div>
+                        </div>
+                        <h4>An toàn</h4>
+                        <p>Bảo mật tài khoản, giao dịch an toàn</p>
+                        <div class="category-arrow">
+                            <i class="fas fa-arrow-right"></i>
+                        </div>
+                    </div>
+
+                    <div class="kb-category-card" data-category="technical" onclick="loadKnowledgeBaseCategory('technical')">
+                        <div class="category-header">
+                            <div class="category-icon">
+                                <i class="fas fa-cogs"></i>
+                            </div>
+                            <div class="category-badge">
+                                <span id="technical-count">0</span>
+                            </div>
+                        </div>
+                        <h4>Kỹ thuật</h4>
+                        <p>Lỗi hệ thống, troubleshooting</p>
+                        <div class="category-arrow">
+                            <i class="fas fa-arrow-right"></i>
+                        </div>
+                    </div>
+
+                    <div class="kb-category-card" data-category="other" onclick="loadKnowledgeBaseCategory('other')">
+                        <div class="category-header">
+                            <div class="category-icon">
+                                <i class="fas fa-lightbulb"></i>
+                            </div>
+                            <div class="category-badge">
+                                <span id="other-count">0</span>
+                            </div>
+                        </div>
+                        <h4>Khác</h4>
+                        <p>Mẹo hay, thủ thuật sử dụng</p>
+                        <div class="category-arrow">
+                            <i class="fas fa-arrow-right"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
     <!-- Footer -->
     <footer class="main-footer">
         <div class="container">
             <div class="footer-content">
-                <div class="footer-section">
-                    <div class="logo">
-                        <i class="fas fa-paw"></i>
-                        <span>Z&L PetMart</span>
-                    </div>
-                    <p>Nền tảng mua bán thú cưng uy tín và an toàn nhất Việt Nam</p>
-                </div>
                 <div class="footer-section">
                     <h4>Liên kết</h4>
                     <ul>
@@ -922,18 +1137,29 @@
                 <div class="footer-section">
                     <h4>Hỗ trợ</h4>
                     <ul>
-                        <li><a href="#">Câu hỏi thường gặp</a></li>
-                        <li><a href="#">Chính sách bảo mật</a></li>
-                        <li><a href="#">Điều khoản sử dụng</a></li>
-                        <li><a href="#">Hướng dẫn</a></li>
+                        <li><a href="#help-center" onclick="scrollToSection('help-center')">Trung tâm trợ giúp</a></li>
+                        <li><a href="#" onclick="loadKnowledgeBaseCategory('account')">Câu hỏi về tài khoản</a></li>
+                        <li><a href="#" onclick="loadKnowledgeBaseCategory('payment')">Hướng dẫn thanh toán</a></li>
+                        <li><a href="#" onclick="loadKnowledgeBaseCategory('safety')">An toàn giao dịch</a></li>
+                        <li><a href="#" onclick="openSupportChat()">Liên hệ hỗ trợ</a></li>
+                    </ul>
+                </div>
+                <div class="footer-section">
+                    <h4>FAQ</h4>
+                    <ul>
+                        <li><a href="#" onclick="viewKnowledgeBaseArticle('register-guide')">Làm sao để đăng ký?</a></li>
+                        <li><a href="#" onclick="viewKnowledgeBaseArticle('selling-guide')">Cách đăng bán thú cưng?</a></li>
+                        <li><a href="#" onclick="viewKnowledgeBaseArticle('payment-guide')">Làm sao nạp tiền?</a></li>
+                        <li><a href="#" onclick="viewKnowledgeBaseArticle('safety-tips')">Giao dịch an toàn như thế nào?</a></li>
+                        <li><a href="#help-center" onclick="scrollToSection('help-center')">Xem tất cả FAQ</a></li>
                     </ul>
                 </div>
                 <div class="footer-section">
                     <h4>Liên hệ</h4>
                     <div class="contact-info">
-                        <p><i class="fas fa-phone"></i> 0123 456 789</p>
-                        <p><i class="fas fa-envelope"></i> support@zlpetmart.vn</p>
-                        <p><i class="fas fa-map-marker-alt"></i> Hà Nội, Việt Nam</p>
+                        <p><i class="fas fa-phone"></i> 0344-018-881</p>
+                        <p><i class="fas fa-envelope"></i> support@zewk.fun</p>
+                        <p><i class="fas fa-map-marker-alt"></i> TP HCM, Việt Nam</p>
                     </div>
                 </div>
             </div>
@@ -1111,95 +1337,81 @@
         </div>
     </div>
 
-    <!-- Support Chat Popup -->
-    <div class="support-chat-popup" id="support-chat-popup" style="display: none;">
-        <div class="chat-window">
-            <!-- Chat Header -->
-            <div class="chat-header">
-                <div class="agent-info">
-                    <div class="agent-avatar">
-                        <img src="https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=32&h=32&fit=crop&crop=face" alt="Support">
-                        <span class="status-indicator"></span>
-                    </div>
-                    <div class="agent-details">
-                        <h4>Z&L PetMart Support</h4>
-                        <span class="agent-status">Đang trực tuyến</span>
-                    </div>
+    <!-- Cart Modal -->
+    <div class="modal" id="cart-modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3><i class="fas fa-shopping-cart"></i> Giỏ hàng</h3>
+                <span class="close" onclick="closeModal('cart-modal')">&times;</span>
+            </div>
+            <div class="modal-body">
+                <div id="cart-container">
+                    <!-- Cart content will be loaded here -->
                 </div>
-                <div class="chat-controls">
-                    <button class="control-btn minimize-btn" onclick="minimizeChat()" title="Thu nhỏ">
-                        <i class="fas fa-minus"></i>
-                    </button>
-                    <button class="control-btn close-btn" onclick="closeSupportChat()" title="Đóng">
-                        <i class="fas fa-times"></i>
+                <div class="cart-summary" style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #eee;">
+                    <div class="total-amount">
+                        <strong>Tổng cộng: <span id="cart-total">0 VNĐ</span></strong>
+                    </div>
+                    <button class="btn btn-primary" style="width: 100%; margin-top: 1rem;" onclick="proceedToCheckout()">
+                        <i class="fas fa-credit-card"></i> Thanh toán
                     </button>
                 </div>
             </div>
+        </div>
+    </div>
 
-            <!-- Chat Messages -->
-            <div class="chat-messages" id="support-chat-messages">
-                <div class="message-group">
-                    <div class="message bot-message">
-                        <div class="message-bubble">
-                            <p>👋 Xin chào! Chúng tôi có thể hỗ trợ gì cho bạn?</p>
+    <!-- Favorites Modal -->
+    <div class="modal" id="favorites-modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3><i class="fas fa-heart"></i> Danh sách yêu thích</h3>
+                <span class="close" onclick="closeModal('favorites-modal')">&times;</span>
+            </div>
+            <div class="modal-body">
+                <div id="favorites-container">
+                    <!-- Favorites content will be loaded here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Chat Modal -->
+    <div class="modal" id="chat-modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3><i class="fas fa-comments"></i> Trò chuyện</h3>
+                <span class="close" onclick="closeModal('chat-modal')">&times;</span>
+            </div>
+            <div class="modal-body">
+                <div class="chat-layout">
+                    <!-- Conversations List -->
+                    <div class="conversations-sidebar">
+                        <h4>Cuộc trò chuyện</h4>
+                        <div id="conversation-list">
+                            <!-- Conversations will be loaded here -->
                         </div>
-                        <span class="message-time">Vừa xong</span>
                     </div>
-                </div>
-            </div>
-
-            <!-- Quick Actions Toggle -->
-            <div class="quick-actions-toggle" onclick="toggleQuickActions()">
-                <i class="fas fa-chevron-up" id="quick-actions-icon"></i>
-                <span>Gợi ý nhanh</span>
-            </div>
-
-            <!-- Quick Actions -->
-            <div class="quick-actions" id="quick-actions">
-                <div class="quick-action-item" onclick="quickMessage('Tôi cần hỗ trợ về tài khoản')">
-                    <i class="fas fa-user"></i>
-                    <span>Tài khoản</span>
-                </div>
-                <div class="quick-action-item" onclick="quickMessage('Tôi có vấn đề về giao dịch')">
-                    <i class="fas fa-credit-card"></i>
-                    <span>Giao dịch</span>
-                </div>
-                <div class="quick-action-item" onclick="quickMessage('Tôi cần hỗ trợ đăng tin')">
-                    <i class="fas fa-plus-circle"></i>
-                    <span>Đăng tin</span>
-                </div>
-                <div class="quick-action-item" onclick="quickMessage('Tôi gặp lỗi kỹ thuật')">
-                    <i class="fas fa-bug"></i>
-                    <span>Lỗi kỹ thuật</span>
-                </div>
-            </div>
-
-            <!-- Guest Form -->
-            <div class="guest-form" id="guest-form" style="display: none;">
-                <div class="guest-welcome">
-                    <i class="fas fa-comments"></i>
-                    <h4>Bắt đầu trò chuyện</h4>
-                    <p>Vui lòng nhập tên để tiếp tục</p>
-                </div>
-                <div class="guest-input-wrapper">
-                    <input type="text" id="guest-name" placeholder="Tên của bạn" maxlength="30">
-                    <button class="start-chat-btn" onclick="startGuestChat()">
-                        Bắt đầu
-                    </button>
-                </div>
-            </div>
-
-            <!-- Chat Input -->
-            <div class="chat-input-section" id="chat-input-section" style="display: none;">
-                <div class="input-wrapper">
-                    <button class="attach-btn" onclick="attachFile()" title="Đính kèm">
-                        <i class="fas fa-paperclip"></i>
-                    </button>
-                    <input type="text" id="support-message-input" placeholder="Nhập tin nhắn..." 
-                           onkeypress="if(event.key==='Enter') sendSupportMessage()" maxlength="500">
-                    <button class="send-btn" onclick="sendSupportMessage()" title="Gửi">
-                        <i class="fas fa-paper-plane"></i>
-                    </button>
+                    
+                    <!-- Chat Window -->
+                    <div class="chat-window">
+                        <div class="chat-header">
+                            <h3>Chọn cuộc trò chuyện</h3>
+                        </div>
+                        <div class="chat-messages" id="chat-messages">
+                            <div class="no-chat-selected">
+                                <i class="fas fa-comments"></i>
+                                <p>Chọn một cuộc trò chuyện để bắt đầu</p>
+                            </div>
+                        </div>
+                        <div class="chat-input" id="chat-input-container" style="display: none;">
+                            <div class="input-group">
+                                <input type="text" id="chat-input" placeholder="Nhập tin nhắn...">
+                                <button id="chat-send-btn" onclick="sendChatMessage()">
+                                    <i class="fas fa-paper-plane"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -1210,9 +1422,6 @@
         <i class="fas fa-comments"></i>
         <span class="support-text">Hỗ trợ</span>
     </div>
-
-    <!-- Scripts -->
-    <script src="app.js"></script>
     
     <!-- Mobile Bottom Navigation Footer -->
     <div class="mobile-bottom-nav">
@@ -1238,8 +1447,76 @@
         </div>
     </div>
 
+    <!-- Knowledge Base Article Modal -->
+    <div class="modal kb-modal" id="kb-article-modal" style="display: none;">
+        <div class="modal-content kb-modal-content">
+            <div class="modal-header kb-modal-header">
+                <div class="kb-article-meta">
+                    <span class="kb-article-category" id="kb-modal-category"></span>
+                    <span class="kb-article-date" id="kb-modal-date"></span>
+                </div>
+                <span class="close" onclick="closeModal('kb-article-modal')">&times;</span>
+            </div>
+            <div class="modal-body kb-modal-body">
+                <h2 class="kb-article-title" id="kb-modal-title"></h2>
+                <div class="kb-article-content" id="kb-modal-content">
+                    <!-- Article content will be loaded here -->
+                </div>
+                <div class="kb-article-footer">
+                    <div class="kb-article-tags" id="kb-modal-tags">
+                        <!-- Tags will be loaded here -->
+                    </div>
+                    <div class="kb-article-actions">
+                        <button class="kb-action-btn" onclick="toggleKnowledgeBaseHelpful()">
+                            <i class="fas fa-thumbs-up"></i>
+                            <span>Hữu ích</span>
+                        </button>
+                        <button class="kb-action-btn" onclick="openSupportChat()">
+                            <i class="fas fa-comments"></i>
+                            <span>Vẫn cần hỗ trợ</span>
+                        </button>
+                        <button class="kb-action-btn" onclick="shareKnowledgeBaseArticle()">
+                            <i class="fas fa-share"></i>
+                            <span>Chia sẻ</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Knowledge Base Search Results Modal -->
+    <div class="modal kb-search-modal" id="kb-search-results-modal" style="display: none;">
+        <div class="modal-content kb-search-modal-content">
+            <div class="modal-header">
+                <h3>
+                    <i class="fas fa-search"></i>
+                    Kết quả tìm kiếm
+                </h3>
+                <span class="close" onclick="closeModal('kb-search-results-modal')">&times;</span>
+            </div>
+            <div class="modal-body">
+                <div class="kb-search-info">
+                    <span id="kb-search-query"></span>
+                    <span id="kb-search-count"></span>
+                </div>
+                <div class="kb-search-results" id="kb-search-results-list">
+                    <!-- Search results will be loaded here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Notification Container -->
     <div id="notification-container" class="notification-container"></div>
-
+    
+    <!-- Main App Script - ES6 Module -->
+    <!-- Note: Use app-new.js for modular version, app.js for legacy -->
+    <script type="module" src="app-new.js"></script>
+    
+    <!-- Fallback for browsers that don't support modules -->
+    <script nomodule>
+        alert('Trình duyệt của bạn không hỗ trợ ES6 modules. Vui lòng cập nhật trình duyệt để sử dụng ứng dụng.');
+    </script>
 </body>
 </html>

@@ -1,10 +1,227 @@
+// ==============================================
+// SECURITY AND DATA PROTECTION MODULE
+// ==============================================
+
+// Security utilities for protecting sensitive data
+const SecurityManager = {
+    // Simple encryption key derivation from user session
+    getEncryptionKey() {
+        // Use a combination of factors to create a session-specific key
+        const factors = [
+            navigator.userAgent.slice(0, 20),
+            window.location.hostname,
+            Date.now().toString().slice(0, 8) // Changes daily
+        ];
+        return btoa(factors.join('|')).slice(0, 32);
+    },
+
+    // Simple XOR encryption for localStorage data
+    encrypt(data) {
+        try {
+            const jsonString = JSON.stringify(data);
+            const key = this.getEncryptionKey();
+            let encrypted = '';
+            
+            for (let i = 0; i < jsonString.length; i++) {
+                const charCode = jsonString.charCodeAt(i) ^ key.charCodeAt(i % key.length);
+                encrypted += String.fromCharCode(charCode);
+            }
+            
+            return btoa(encrypted);
+        } catch (error) {
+            console.warn('Encryption failed, storing as plaintext');
+            return JSON.stringify(data);
+        }
+    },
+
+    decrypt(encryptedData) {
+        try {
+            if (!encryptedData) return null;
+            
+            const encrypted = atob(encryptedData);
+            const key = this.getEncryptionKey();
+            let decrypted = '';
+            
+            for (let i = 0; i < encrypted.length; i++) {
+                const charCode = encrypted.charCodeAt(i) ^ key.charCodeAt(i % key.length);
+                decrypted += String.fromCharCode(charCode);
+            }
+            
+            return JSON.parse(decrypted);
+        } catch (error) {
+            // Fallback to plaintext if decryption fails
+            try {
+                return JSON.parse(encryptedData);
+            } catch (e) {
+                console.warn('Data decryption failed');
+                return null;
+            }
+        }
+    },
+
+    // Secure localStorage operations
+    setSecureItem(key, data) {
+        try {
+            const encrypted = this.encrypt(data);
+            localStorage.setItem(`sec_${key}`, encrypted);
+        } catch (error) {
+            console.warn('Secure storage failed:', error);
+        }
+    },
+
+    getSecureItem(key) {
+        try {
+            const encrypted = localStorage.getItem(`sec_${key}`);
+            return this.decrypt(encrypted);
+        } catch (error) {
+            console.warn('Secure retrieval failed:', error);
+            return null;
+        }
+    },
+
+    removeSecureItem(key) {
+        localStorage.removeItem(`sec_${key}`);
+    },
+
+    // Clean sensitive data older than specified time
+    cleanOldChatData(maxAgeHours = 24) {
+        const cutoffTime = Date.now() - (maxAgeHours * 60 * 60 * 1000);
+        
+        Object.keys(localStorage).forEach(key => {
+            if (key.startsWith('chat-') || key.startsWith('room-')) {
+                try {
+                    const data = JSON.parse(localStorage.getItem(key));
+                    if (data.timestamp && data.timestamp < cutoffTime) {
+                        localStorage.removeItem(key);
+                        console.log(`🧹 Cleaned old chat data: ${key}`);
+                    }
+                } catch (error) {
+                    // Remove invalid data
+                    localStorage.removeItem(key);
+                }
+            }
+        });
+    },
+
+    // Sanitize user data before storage
+    sanitizeUserData(userData) {
+        if (!userData) return null;
+        
+        // Create a sanitized copy with only necessary fields
+        const sanitized = {
+            id: userData.id,
+            name: userData.name,
+            email: userData.email, // Keep for user identification
+            role: userData.role,
+            avatar: userData.avatar,
+            avatar_url: userData.avatar_url,
+            balance: userData.balance,
+            phone: userData.phone,
+            location: userData.location,
+            created_at: userData.created_at
+        };
+        
+        // Remove any fields that might contain sensitive data
+        delete sanitized.password;
+        delete sanitized.is_deleted;
+        delete sanitized.internal_notes;
+        
+        return sanitized;
+    }
+};
+
+// Initialize security setup on page load (cleanup disabled to preserve chat history)
+document.addEventListener('DOMContentLoaded', () => {
+    // Note: Auto cleanup of chat data has been disabled to preserve user chat history
+    // Chat data will only be cleaned manually when user logs out or clears data
+    console.log('🔒 Security initialized - auto cleanup disabled for chat preservation');
+});
+
 // Global state
 let currentUser = null;
 let pets = [];
 let currentChat = null;
 
+// User data cache for enhanced API
+let userDataCache = {
+    data: null,
+    lastUpdated: null,
+    cacheTimeout: 5 * 60 * 1000 // 5 minutes
+};
+
 // API Configuration
 const API_BASE = 'https://api.zewk.fun'; // Replace with your Cloudflare Worker URL
+
+// Enhanced user data management
+async function loadEnhancedUserData(forceRefresh = false) {
+    if (!currentUser) return null;
+    
+    const now = Date.now();
+    
+    // Check if we have version data to compare
+    const storedVersions = JSON.parse(localStorage.getItem('dataVersions') || '{}');
+    const currentVersionUser = storedVersions.Version_User;
+    
+    // Check if we have cached data with version info
+    if (!forceRefresh && userDataCache.data && userDataCache.lastUpdated && 
+        userDataCache.cachedVersion && currentVersionUser && 
+        userDataCache.cachedVersion === currentVersionUser &&
+        (now - userDataCache.lastUpdated) < userDataCache.cacheTimeout) {
+        console.log('Using cached user data (version unchanged):', currentVersionUser);
+        return userDataCache.data;
+    }
+    
+    // Return cached data if still valid and not forcing refresh (fallback for no version)
+    if (!forceRefresh && userDataCache.data && userDataCache.lastUpdated && 
+        (now - userDataCache.lastUpdated) < userDataCache.cacheTimeout && !currentVersionUser) {
+        console.log('Using cached user data (no version check available)');
+        return userDataCache.data;
+    }
+
+    try {
+        console.log('Fetching fresh user data (version changed or cache expired)');
+        const response = await fetch(`${API_BASE}/api/users/${currentUser.id}`, {
+            headers: {
+                'Authorization': `Bearer ${localStorage.getItem('authToken')}`
+            }
+        });
+        
+        if (response.ok) {
+            const userData = await response.json();
+            
+            // Update cache with version info
+            userDataCache.data = userData;
+            userDataCache.lastUpdated = now;
+            userDataCache.cachedVersion = currentVersionUser; // Store the version this data corresponds to
+            
+            console.log('Cached user data with version:', currentVersionUser);
+            
+            // Update current user with new data
+            currentUser = { 
+                ...currentUser, 
+                ...userData,
+                // Preserve important UI state
+                avatar_url: userData.avatar_url || currentUser.avatar_url
+            };
+            localStorage.setItem('currentUser', JSON.stringify(currentUser));
+            
+            return userData;
+        } else {
+            throw new Error('Failed to fetch enhanced user data');
+        }
+    } catch (error) {
+        console.error('Enhanced user data load error:', error);
+        return userDataCache.data; // Return cached data as fallback
+    }
+}
+
+// Invalidate user data cache (call when pets are added/removed)
+function invalidateUserDataCache() {
+    userDataCache.data = null;
+    userDataCache.lastUpdated = null;
+    userDataCache.cachedVersion = null; // Clear version info
+    console.log('User data cache invalidated');
+}
 
 // ==============================================
 // SYSTEM STATUS CHECK
@@ -195,6 +412,44 @@ const apiCache = new APICache();
 // Image cache for pet images and avatars
 const imageCache = new Map();
 const defaultPetIcon = '<i class="fas fa-paw"></i>';
+
+// Performance optimization utilities
+const debounce = (func, delay) => {
+    let timeoutId;
+    return (...args) => {
+        clearTimeout(timeoutId);
+        timeoutId = setTimeout(() => func.apply(null, args), delay);
+    };
+};
+
+const throttle = (func, limit) => {
+    let inThrottle;
+    return function() {
+        const args = arguments;
+        const context = this;
+        if (!inThrottle) {
+            func.apply(context, args);
+            inThrottle = true;
+            setTimeout(() => inThrottle = false, limit);
+        }
+    };
+};
+
+// Intersection Observer for lazy loading
+const imageObserver = new IntersectionObserver((entries, observer) => {
+    entries.forEach(entry => {
+        if (entry.isIntersecting) {
+            const img = entry.target;
+            if (img.dataset.src) {
+                img.src = img.dataset.src;
+                img.removeAttribute('data-src');
+                img.classList.remove('lazy');
+                img.classList.add('loaded');
+                observer.unobserve(img);
+            }
+        }
+    });
+}, { threshold: 0.1, rootMargin: '50px' });
 
 // Clean up cache every 10 minutes
 setInterval(() => {
@@ -390,15 +645,22 @@ function initializeApp() {
     console.log('HiPet App initialized');
     console.log('API Base URL:', API_BASE);
     
-    // Check if user is logged in
-    const savedUser = localStorage.getItem('currentUser');
+    // Check if user is logged in using secure storage
+    const savedUser = SecurityManager.getSecureItem('currentUser') || 
+                     JSON.parse(localStorage.getItem('currentUser') || 'null'); // Fallback for existing users
     const authToken = localStorage.getItem('authToken');
     
     if (savedUser && authToken) {
-        currentUser = JSON.parse(savedUser);
+        currentUser = savedUser;
         updateUIForLoggedInUser();
         // Verify token and get fresh user data
         verifyToken(authToken);
+        
+        // Migrate to secure storage if needed
+        if (localStorage.getItem('currentUser')) {
+            SecurityManager.setSecureItem('currentUser', SecurityManager.sanitizeUserData(savedUser));
+            localStorage.removeItem('currentUser'); // Remove old plaintext version
+        }
     }
     
     // Initialize smooth scrolling
@@ -568,6 +830,45 @@ function setupAdditionalListeners() {
         chatSendBtn.addEventListener('click', sendChatMessage);
     }
     
+    // Support chat message input
+    const supportMessageInput = document.getElementById('support-message-input');
+    if (supportMessageInput) {
+        supportMessageInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendSupportMessage();
+            }
+        });
+    }
+    
+    // Guest name input in support chat
+    const guestNameInput = document.getElementById('guest-name');
+    if (guestNameInput) {
+        guestNameInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                startGuestChat();
+            }
+        });
+    }
+    
+    // Support chat keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+        // Ctrl+Shift+C to open support chat
+        if (e.ctrlKey && e.shiftKey && e.key === 'C') {
+            e.preventDefault();
+            openSupportChat();
+        }
+        
+        // Escape to close support chat
+        if (e.key === 'Escape') {
+            const chatPopup = document.getElementById('support-chat-popup');
+            if (chatPopup && chatPopup.style.display === 'flex') {
+                closeSupportChat();
+            }
+        }
+    });
+    
     // Deposit form
     const depositForm = document.getElementById('deposit-form');
     if (depositForm) {
@@ -623,7 +924,10 @@ async function handleLogin(e) {
         if (response.ok) {
             currentUser = data.user;
             localStorage.setItem('authToken', data.token);
-            localStorage.setItem('currentUser', JSON.stringify(data.user));
+            
+            // Store user data securely and sanitized
+            const sanitizedUser = SecurityManager.sanitizeUserData(data.user);
+            SecurityManager.setSecureItem('currentUser', sanitizedUser);
             
             updateUIForLoggedInUser();
             closeModal('login-modal');
@@ -978,10 +1282,12 @@ function createPetItem(pet) {
         <div class="pet-image">
             ${imageElement}
             <div class="pet-overlay">
-                <button class="favorite-btn" onclick="event.stopPropagation(); toggleFavorite(${pet.id})" title="Yêu thích">
+                <button class="favorite-btn ${pet.is_favorited ? 'favorited' : ''}" onclick="event.stopPropagation(); toggleFavorite(${pet.id})" title="Yêu thích">
                     <i class="fas fa-heart"></i>
                 </button>
                 <div class="pet-badges">
+                    ${pet.status === 'pending' ? '<span class="badge pending">⏳ Đang duyệt</span>' : ''}
+                    ${pet.status === 'rejected' ? '<span class="badge rejected">❌ Bị từ chối</span>' : ''}
                     ${pet.is_featured ? '<span class="badge featured">⭐ Nổi bật</span>' : ''}
                     ${pet.is_urgent ? '<span class="badge urgent">🔥 Gấp</span>' : ''}
                 </div>
@@ -1019,11 +1325,11 @@ function createPetItem(pet) {
                 <div class="pet-attributes">
                     <div class="attribute-item">
                         <i class="fas fa-paw attribute-icon"></i>
-                        <span class="attribute-value">${getCategoryLabel(pet.category)}</span>
+                        <span class="attribute-value">${getCategoryLabel(pet.species || pet.breed)}</span>
                     </div>
                     <div class="attribute-item">
                         <i class="fas fa-birthday-cake attribute-icon"></i>
-                        <span class="attribute-value">${formatAge(pet.age)}</span>
+                        <span class="attribute-value">${formatAge(pet.age_months)}</span>
                     </div>
                     <div class="attribute-item">
                         <i class="fas fa-venus-mars attribute-icon"></i>
@@ -1097,8 +1403,13 @@ async function handleAddPet(e) {
         location: formData.get('location'),
         city: formData.get('city'),
         
-        // Description
-        description: formData.get('description')
+        // Description and Tags
+        description: formData.get('description'),
+        tags: formData.get('tags'),
+        
+        // Additional fields
+        size_category: formData.get('size_category'),
+        negotiable: formData.get('negotiable') === '1'
     };
     
     // Validate required fields
@@ -1139,18 +1450,35 @@ async function handleAddPet(e) {
         
         if (response.ok) {
             const result = await response.json();
-            showNotification('✅ Đăng tin thành công!', 'success');
+            
+            // Check if the pet needs moderation
+            const needsModeration = result.pet && result.pet.status === 'pending';
+            
+            if (needsModeration) {
+                showNotification('📝 Tin đăng đã được gửi và đang chờ duyệt!', 'info');
+                
+                // Show detailed moderation message
+                setTimeout(() => {
+                    showModerationModal(petData.name);
+                }, 1000);
+            } else {
+                showNotification('✅ Đăng tin thành công!', 'success');
+                
+                // Show success details for immediate publication
+                setTimeout(() => {
+                    showNotification(`🎉 Tin "${petData.name}" đã được đăng thành công!`, 'success');
+                }, 1000);
+            }
+            
             e.target.reset();
             document.getElementById('image-preview').innerHTML = '';
+            
+            // Invalidate user data cache since pets have changed
+            invalidateUserDataCache();
             
             // Close modal and refresh
             closeModal('sell-pet-modal');
             fetchPets();
-            
-            // Show success details
-            setTimeout(() => {
-                showNotification(`🎉 Tin "${petData.name}" đã được đăng thành công!`, 'success');
-            }, 1000);
         } else {
             console.error('Pet creation failed:', response.status, response.statusText);
             const errorData = await response.json();
@@ -1162,6 +1490,109 @@ async function handleAddPet(e) {
         showNotification('Có lỗi xảy ra khi đăng tin. Vui lòng thử lại.', 'error');
     } finally {
         showLoading(false);
+    }
+}
+
+// Show moderation information modal
+function showModerationModal(petName) {
+    // Remove existing moderation modal if any
+    const existingModal = document.getElementById('moderation-info-modal');
+    if (existingModal) {
+        existingModal.remove();
+    }
+
+    const modal = document.createElement('div');
+    modal.id = 'moderation-info-modal';
+    modal.className = 'modal show';
+    
+    modal.innerHTML = `
+        <div class="modal-content moderation-modal">
+            <div class="modal-header">
+                <h3>📝 Tin đăng đang chờ duyệt</h3>
+                <span class="close" onclick="closeModerationModal()">&times;</span>
+            </div>
+            <div class="modal-body">
+                <div class="moderation-info">
+                    <div class="moderation-icon">
+                        <i class="fas fa-clock" style="font-size: 3rem; color: #f39c12; margin-bottom: 1rem;"></i>
+                    </div>
+                    
+                    <h4>Tin "${petName}" đã được gửi thành công!</h4>
+                    
+                    <div class="moderation-details">
+                        <p><strong>📋 Quy trình duyệt tin:</strong></p>
+                        <ul class="moderation-steps">
+                            <li>✅ Tin đăng đã được gửi</li>
+                            <li>⏳ Đang chờ kiểm duyệt (1-24 giờ)</li>
+                            <li>📧 Thông báo kết quả qua email</li>
+                            <li>🚀 Xuất bản trên trang chủ</li>
+                        </ul>
+                        
+                        <div class="moderation-note">
+                            <p><strong>📝 Lưu ý:</strong></p>
+                            <ul>
+                                <li>Chúng tôi sẽ kiểm tra thông tin và hình ảnh</li>
+                                <li>Tin tuân thủ quy định sẽ được duyệt trong 1-24 giờ</li>
+                                <li>Bạn có thể xem trạng thái tin trong phần "Tin đăng của tôi"</li>
+                                <li>Nếu tin bị từ chối, chúng tôi sẽ gửi email kèm lý do</li>
+                            </ul>
+                        </div>
+                        
+                        <div class="moderation-contact">
+                            <p><strong>❓ Cần hỗ trợ?</strong></p>
+                            <p>Liên hệ: <a href="mailto:support@hipet.vn">support@hipet.vn</a></p>
+                        </div>
+                    </div>
+                    
+                    <div class="moderation-actions">
+                        <button class="btn btn-primary" onclick="viewMyPosts()">
+                            <i class="fas fa-list"></i> Xem tin đăng của tôi
+                        </button>
+                        <button class="btn btn-outline" onclick="closeModerationModal()">
+                            <i class="fas fa-times"></i> Đóng
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    document.body.appendChild(modal);
+    
+    // Add click outside to close
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) {
+            closeModerationModal();
+        }
+    });
+}
+
+// Close moderation modal
+function closeModerationModal() {
+    const modal = document.getElementById('moderation-info-modal');
+    if (modal) {
+        modal.remove();
+    }
+}
+
+// View user's posts (including pending ones)
+function viewMyPosts() {
+    closeModerationModal();
+    
+    // Switch to profile tab or open user posts view
+    if (typeof showModal === 'function') {
+        showModal('user-profile-modal');
+        
+        // Switch to posts tab if available
+        setTimeout(() => {
+            const postsTab = document.querySelector('[data-tab="posts"]');
+            if (postsTab) {
+                postsTab.click();
+            }
+        }, 500);
+    } else {
+        // Fallback - show notification
+        showNotification('Đang chuyển đến trang quản lý tin đăng...', 'info');
     }
 }
 
@@ -1381,6 +1812,8 @@ function getTypeLabel(type) {
 }
 
 function getCategoryLabel(category) {
+    if (!category) return 'Chưa xác định';
+    
     const labels = {
         dog: 'Chó',
         cat: 'Mèo', 
@@ -1390,6 +1823,20 @@ function getCategoryLabel(category) {
         small_animal: 'Động vật nhỏ',
         other: 'Khác'
     };
+    
+    // Handle Vietnamese species names directly
+    const lowerCategory = category.toLowerCase();
+    if (lowerCategory.includes('mèo') || lowerCategory.includes('cat')) {
+        return 'Mèo';
+    } else if (lowerCategory.includes('chó') || lowerCategory.includes('dog')) {
+        return 'Chó';
+    } else if (lowerCategory.includes('chim') || lowerCategory.includes('bird')) {
+        return 'Chim';
+    } else if (lowerCategory.includes('cá') || lowerCategory.includes('fish')) {
+        return 'Cá';
+    }
+    
+    // Fallback to direct mapping or return as-is
     return labels[category] || category;
 }
 
@@ -1488,12 +1935,21 @@ function handleImagePreview(e) {
 // Pet interaction functions
 function contactSeller(petId, sellerName, sellerPhone) {
     if (!currentUser) {
+        showNotification('Vui lòng đăng nhập để liên hệ người bán', 'warning');
         showLoginModal();
         return;
     }
     
-    // Show contact modal with seller info
-    showContactSellerModal(petId, sellerName, sellerPhone);
+    // Extract seller ID from the pet data to enable user-to-user chat
+    const pet = pets.find(p => p.id == petId);
+    if (pet && pet.seller_id) {
+        // Open user-to-user chat
+        UserChatManager.openChatWithUser(pet.seller_id, sellerName || pet.seller_name || 'Người bán');
+        showNotification(`Đã mở chat với ${sellerName || 'người bán'}`, 'success');
+    } else {
+        // Fallback to old contact method if no seller_id available
+        showContactSellerModal(petId, sellerName, sellerPhone);
+    }
 }
 
 function showContactSellerModal(petId, sellerName, sellerPhone) {
@@ -1553,6 +2009,12 @@ function buyPet(petId) {
         return;
     }
     
+    // Check if user is trying to buy their own pet
+    if (pet.seller_id === currentUser.id) {
+        showNotification('Bạn không thể mua thú cưng của chính mình!', 'warning');
+        return;
+    }
+    
     // Show confirmation dialog
     const confirmed = confirm(`Bạn có chắc muốn mua ${pet.name} với giá ${formatPrice(pet.price)}?`);
     if (confirmed) {
@@ -1581,6 +2043,12 @@ function addToCart(petId) {
         return;
     }
     
+    // Check if user is trying to add their own pet to cart
+    if (pet.seller_id === currentUser.id) {
+        showNotification('Bạn không thể thêm thú cưng của chính mình vào giỏ hàng!', 'warning');
+        return;
+    }
+    
     // Add to cart (would store in localStorage or send to server)
     let cart = JSON.parse(localStorage.getItem('petCart') || '[]');
     const existingItem = cart.find(item => item.id === petId);
@@ -1597,6 +2065,7 @@ function addToCart(petId) {
         });
         localStorage.setItem('petCart', JSON.stringify(cart));
         showNotification(`Đã thêm ${pet.name} vào giỏ hàng!`, 'success');
+        updateCartCount();
     }
 }
 
@@ -1641,7 +2110,7 @@ function viewPetDetails(petId) {
                                 </div>
                                 <div class="info-item">
                                     <label>Tuổi:</label>
-                                    <span>${formatAge(pet.age)}</span>
+                                    <span>${formatAge(pet.age_months)}</span>
                                 </div>
                                 <div class="info-item">
                                     <label>Giới tính:</label>
@@ -1733,37 +2202,13 @@ function showMyPets() {
 
 async function loadUserProfile() {
     try {
-        // Use caching for user profile data
-        const cacheKey = `user-profile-${currentUser.id}`;
-        const userData = await apiCache.getOrFetch(cacheKey, async () => {
-            const response = await fetch(`${API_BASE}/api/users/${currentUser.id}`, {
-                headers: {
-                    'Authorization': `Bearer ${localStorage.getItem('authToken')}`
-                }
-            });
-            
-            if (response.ok) {
-                return await response.json();
-            } else {
-                throw new Error('Failed to fetch user profile');
-            }
-        }, apiCache.userTTL);
+        // Use enhanced user API that includes pets and stats
+        const userData = await loadEnhancedUserData();
         
-        console.log('User profile data:', userData);
+        console.log('Enhanced user profile data:', userData);
         
-        // Merge with current user data, preserving avatar_url if not in API response
-        const mergedUser = { 
-            ...currentUser, 
-            ...userData,
-            // Ensure avatar_url is preserved if API doesn't return it
-            avatar_url: userData.avatar_url || currentUser.avatar_url
-        };
-            
-        displayUserProfile(mergedUser);
-        
-        // Cập nhật currentUser với dữ liệu mới nhất
-        currentUser = mergedUser;
-        localStorage.setItem('currentUser', JSON.stringify(currentUser));
+        // Display user profile with enhanced data
+        displayUserProfile(userData);
         
     } catch (error) {
         console.error('Load profile error:', error);
@@ -1809,14 +2254,23 @@ function displayUserProfile(user) {
     if (displayPhone) displayPhone.innerHTML = `<i class="fas fa-phone"></i> ${user.phone || 'Chưa cập nhật'}`;
     if (displayLocation) displayLocation.innerHTML = `<i class="fas fa-map-marker-alt"></i> ${user.location || 'Chưa cập nhật'}`;
     
-    // Update stats
+    // Update stats with enhanced data
     const balance = document.getElementById('profile-balance');
     const sales = document.getElementById('profile-sales');
     const rating = document.getElementById('profile-rating');
     
     if (balance) balance.textContent = formatPrice(user.balance || 0);
-    if (sales) sales.textContent = user.total_sales || 0;
-    if (rating) rating.textContent = `${user.rating || 0}/5`;
+    if (sales) sales.textContent = user.stats?.sold_pets || user.total_sales || 0;
+    if (rating) rating.textContent = `${user.stats?.avg_rating || user.rating || 0}/5`;
+    
+    // Update additional pet stats if elements exist
+    const totalPets = document.getElementById('profile-total-pets');
+    const totalViews = document.getElementById('profile-total-views');
+    const availablePets = document.getElementById('profile-available-pets');
+    
+    if (totalPets) totalPets.textContent = user.stats?.total_pets || 0;
+    if (totalViews) totalViews.textContent = user.stats?.total_views || 0;
+    if (availablePets) availablePets.textContent = user.stats?.available_pets || 0;
 }
 
 async function loadMyPets() {
@@ -1875,7 +2329,7 @@ function displayMyPets(pets) {
                     <h4>${pet.name}</h4>
                     <div class="pet-details-mini">
                         <span class="pet-type">${getTypeLabel(pet.type)}</span>
-                        <span class="pet-age">${formatAge(pet.age || 0)}</span>
+                        <span class="pet-age">${formatAge(pet.age_months || 0)}</span>
                     </div>
                     <p class="pet-price">${formatPrice(pet.price)}</p>
                     <span class="status ${pet.status}">${getStatusText(pet.status)}</span>
@@ -2044,8 +2498,26 @@ function showMyPets() {
         showLoginModal();
         return;
     }
-    // Mở modal đăng bán thú cưng
-    showModal('sell-pet-modal');
+    showModal('my-pets-modal');
+    loadMyPets();
+}
+
+function showFavorites() {
+    if (!currentUser) {
+        showLoginModal();
+        return;
+    }
+    showModal('favorites-modal');
+    loadFavorites();
+}
+
+function showCart() {
+    if (!currentUser) {
+        showLoginModal();
+        return;
+    }
+    showModal('cart-modal');
+    loadCart();
 }
 
 function showSettings() {
@@ -2077,7 +2549,7 @@ async function verifyToken(token) {
             
             if (response.ok) {
                 const data = await response.json();
-                return { success: true, user: data.user };
+                return { success: true, user: data.user, versions: data.versions };
             } else {
                 return { success: false };
             }
@@ -2086,6 +2558,13 @@ async function verifyToken(token) {
         if (result.success) {
             currentUser = result.user;
             localStorage.setItem('currentUser', JSON.stringify(result.user));
+            
+            // Store versions for cache management
+            if (result.versions) {
+                localStorage.setItem('dataVersions', JSON.stringify(result.versions));
+                console.log('Stored data versions:', result.versions);
+            }
+            
             updateUIForLoggedInUser();
         } else {
             logout();
@@ -2999,22 +3478,467 @@ class AdvertisementSystem {
     }
 }
 
-// Support Chat Functions (Updated for new design)
-function openSupportChat() {
+// ==============================================
+// USER-TO-USER CHAT SYSTEM
+// ==============================================
+
+// User chat management
+const UserChatManager = {
+    activeChats: new Map(), // userId -> chatWindow
+    sockets: new Map(), // userId -> WebSocket
+    
+    // Open chat with another user
+    openChatWithUser(targetUserId, targetUserName) {
+        if (this.activeChats.has(targetUserId)) {
+            // Focus existing chat
+            const existing = this.activeChats.get(targetUserId);
+            existing.style.zIndex = '10001';
+            existing.classList.add('focused');
+            return;
+        }
+        
+        // Create new chat window
+        this.createUserChatWindow(targetUserId, targetUserName);
+        this.connectToUserChat(targetUserId);
+    },
+    
+    // Create chat window UI
+    createUserChatWindow(targetUserId, targetUserName) {
+        const chatWindow = document.createElement('div');
+        chatWindow.className = 'user-chat-window';
+        chatWindow.id = `user-chat-${targetUserId}`;
+        
+        chatWindow.innerHTML = `
+            <div class="chat-header">
+                <div class="chat-user-info">
+                    <div class="user-avatar">
+                        <i class="fas fa-user"></i>
+                    </div>
+                    <div class="user-details">
+                        <span class="user-name">${targetUserName}</span>
+                        <span class="chat-status" id="status-${targetUserId}">Đang kết nối...</span>
+                    </div>
+                </div>
+                <div class="chat-controls">
+                    <button onclick="UserChatManager.minimizeChat('${targetUserId}')" class="btn-minimize">
+                        <i class="fas fa-minus"></i>
+                    </button>
+                    <button onclick="UserChatManager.closeChat('${targetUserId}')" class="btn-close">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="chat-messages" id="messages-${targetUserId}">
+                <div class="loading-messages">
+                    <i class="fas fa-spinner fa-spin"></i>
+                    <span>Đang tải tin nhắn...</span>
+                </div>
+            </div>
+            <div class="chat-input-area">
+                <input type="text" 
+                       id="input-${targetUserId}" 
+                       placeholder="Nhập tin nhắn..." 
+                       onkeypress="if(event.key==='Enter') UserChatManager.sendMessage('${targetUserId}')">
+                <button onclick="UserChatManager.sendMessage('${targetUserId}')" class="send-btn">
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </div>
+        `;
+        
+        document.body.appendChild(chatWindow);
+        this.activeChats.set(targetUserId, chatWindow);
+        
+        // Load chat history
+        this.loadChatHistory(targetUserId);
+    },
+    
+    // Connect to user chat WebSocket
+    connectToUserChat(targetUserId) {
+        if (!currentUser) {
+            console.error('User not logged in');
+            return;
+        }
+        
+        const roomId = this.generateRoomId(currentUser.id, targetUserId);
+        const wsUrl = `wss://api.zewk.fun/ws/chat/${roomId}`;
+        
+        try {
+            const socket = new WebSocket(wsUrl);
+            
+            socket.onopen = () => {
+                console.log(`📞 Connected to user chat: ${targetUserId}`);
+                this.updateChatStatus(targetUserId, 'Đang hoạt động');
+                
+                // Join room
+                socket.send(JSON.stringify({
+                    type: 'join',
+                    user_id: currentUser.id,
+                    user_name: currentUser.name,
+                    target_user_id: targetUserId
+                }));
+            };
+            
+            socket.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                this.handleUserChatMessage(targetUserId, data);
+            };
+            
+            socket.onclose = () => {
+                console.log(`📞 Disconnected from user chat: ${targetUserId}`);
+                this.updateChatStatus(targetUserId, 'Ngoại tuyến');
+                this.sockets.delete(targetUserId);
+            };
+            
+            socket.onerror = (error) => {
+                console.error('User chat error:', error);
+                this.updateChatStatus(targetUserId, 'Lỗi kết nối');
+            };
+            
+            this.sockets.set(targetUserId, socket);
+            
+        } catch (error) {
+            console.error('Failed to connect to user chat:', error);
+            this.updateChatStatus(targetUserId, 'Không thể kết nối');
+        }
+    },
+    
+    // Generate consistent room ID for two users
+    generateRoomId(userId1, userId2) {
+        const [smaller, larger] = [userId1, userId2].sort((a, b) => a - b);
+        return `user-chat-${smaller}-${larger}`;
+    },
+    
+    // Handle incoming messages
+    handleUserChatMessage(targetUserId, data) {
+        switch (data.type) {
+            case 'message':
+                this.addMessageToChat(targetUserId, data);
+                break;
+            case 'history':
+                this.loadHistoryMessages(targetUserId, data.messages);
+                break;
+            case 'user_status':
+                this.updateChatStatus(targetUserId, data.status);
+                break;
+        }
+    },
+    
+    // Add message to chat window
+    addMessageToChat(targetUserId, messageData) {
+        const messagesContainer = document.getElementById(`messages-${targetUserId}`);
+        if (!messagesContainer) return;
+        
+        // Remove loading indicator
+        const loading = messagesContainer.querySelector('.loading-messages');
+        if (loading) loading.remove();
+        
+        const messageEl = document.createElement('div');
+        const isOwnMessage = messageData.sender_id == currentUser.id;
+        messageEl.className = `message ${isOwnMessage ? 'own' : 'other'}`;
+        
+        const timestamp = new Date(messageData.timestamp).toLocaleTimeString('vi-VN', {
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+        
+        messageEl.innerHTML = `
+            <div class="message-content">
+                <p>${messageData.content}</p>
+                <span class="message-time">${timestamp}</span>
+            </div>
+        `;
+        
+        messagesContainer.appendChild(messageEl);
+        messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    },
+    
+    // Send message
+    sendMessage(targetUserId) {
+        const input = document.getElementById(`input-${targetUserId}`);
+        const message = input.value.trim();
+        
+        if (!message) return;
+        
+        const socket = this.sockets.get(targetUserId);
+        if (!socket || socket.readyState !== WebSocket.OPEN) {
+            this.showError(targetUserId, 'Không thể gửi tin nhắn. Đang kết nối lại...');
+            this.connectToUserChat(targetUserId);
+            return;
+        }
+        
+        const messageData = {
+            type: 'message',
+            content: message,
+            sender_id: currentUser.id,
+            sender_name: currentUser.name,
+            timestamp: Date.now()
+        };
+        
+        // Send via WebSocket
+        socket.send(JSON.stringify(messageData));
+        
+        // Add to UI immediately
+        this.addMessageToChat(targetUserId, messageData);
+        
+        // Clear input
+        input.value = '';
+    },
+    
+    // Close chat
+    closeChat(targetUserId) {
+        const chatWindow = this.activeChats.get(targetUserId);
+        const socket = this.sockets.get(targetUserId);
+        
+        if (socket) {
+            socket.close();
+            this.sockets.delete(targetUserId);
+        }
+        
+        if (chatWindow) {
+            chatWindow.remove();
+            this.activeChats.delete(targetUserId);
+        }
+    },
+    
+    // Minimize chat
+    minimizeChat(targetUserId) {
+        const chatWindow = this.activeChats.get(targetUserId);
+        if (chatWindow) {
+            chatWindow.classList.toggle('minimized');
+        }
+    }
+};
+
+// Add chat styles for user-to-user chat
+const userChatStyles = document.createElement('style');
+userChatStyles.textContent = `
+.user-chat-window {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    width: 350px;
+    height: 450px;
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 8px 25px rgba(0,0,0,0.15);
+    display: flex;
+    flex-direction: column;
+    z-index: 10000;
+    font-family: 'Segoe UI', sans-serif;
+}
+
+.user-chat-window.minimized {
+    height: 60px;
+}
+
+.user-chat-window.minimized .chat-messages,
+.user-chat-window.minimized .chat-input-area {
+    display: none;
+}
+
+.user-chat-window .chat-header {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    padding: 15px;
+    border-radius: 12px 12px 0 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.user-chat-window .chat-user-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.user-chat-window .user-avatar {
+    width: 35px;
+    height: 35px;
+    background: rgba(255,255,255,0.2);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.user-chat-window .user-details {
+    display: flex;
+    flex-direction: column;
+}
+
+.user-chat-window .user-name {
+    font-weight: 600;
+    font-size: 14px;
+}
+
+.user-chat-window .chat-status {
+    font-size: 12px;
+    opacity: 0.8;
+}
+
+.user-chat-window .chat-controls {
+    display: flex;
+    gap: 5px;
+}
+
+.user-chat-window .chat-controls button {
+    background: rgba(255,255,255,0.2);
+    border: none;
+    color: white;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.user-chat-window .chat-controls button:hover {
+    background: rgba(255,255,255,0.3);
+}
+
+.user-chat-window .chat-messages {
+    flex: 1;
+    padding: 15px;
+    overflow-y: auto;
+    background: #f8f9fa;
+}
+
+.user-chat-window .message {
+    margin-bottom: 15px;
+    display: flex;
+}
+
+.user-chat-window .message.own {
+    justify-content: flex-end;
+}
+
+.user-chat-window .message.other {
+    justify-content: flex-start;
+}
+
+.user-chat-window .message-content {
+    max-width: 70%;
+    padding: 10px 15px;
+    border-radius: 18px;
+    position: relative;
+}
+
+.user-chat-window .message.own .message-content {
+    background: #667eea;
+    color: white;
+    border-bottom-right-radius: 4px;
+}
+
+.user-chat-window .message.other .message-content {
+    background: white;
+    border: 1px solid #e9ecef;
+    border-bottom-left-radius: 4px;
+}
+
+.user-chat-window .message-time {
+    font-size: 11px;
+    opacity: 0.7;
+    margin-top: 5px;
+    display: block;
+}
+
+.user-chat-window .chat-input-area {
+    padding: 15px;
+    background: white;
+    border-radius: 0 0 12px 12px;
+    display: flex;
+    gap: 10px;
+    border-top: 1px solid #e9ecef;
+}
+
+.user-chat-window .chat-input-area input {
+    flex: 1;
+    padding: 10px 15px;
+    border: 1px solid #ddd;
+    border-radius: 20px;
+    outline: none;
+    font-size: 14px;
+}
+
+.user-chat-window .send-btn {
+    background: #667eea;
+    color: white;
+    border: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.user-chat-window .send-btn:hover {
+    background: #5a6fd8;
+}
+
+.user-chat-window .loading-messages, 
+.user-chat-window .no-messages, 
+.user-chat-window .error-message {
+    text-align: center;
+    color: #666;
+    padding: 20px;
+    font-style: italic;
+}
+
+.user-chat-window .error-message {
+    color: #dc3545;
+    background: #f8d7da;
+    border: 1px solid #f5c6cb;
+    border-radius: 8px;
+    margin: 10px 0;
+}
+
+/* Multiple chat windows positioning */
+.user-chat-window:nth-child(n+2) {
+    right: 390px;
+}
+
+.user-chat-window:nth-child(n+3) {
+    right: 760px;
+}
+`;
+document.head.appendChild(userChatStyles);
+
+// Support Chat Functions - Ticket-Based System
+let supportChatSocket = null;
+let supportChatReconnectAttempts = 0;
+let supportChatMaxReconnectAttempts = 5;
+let currentSupportTicket = null;
+
+async function openSupportChat() {
     const popup = document.getElementById('support-chat-popup');
     const guestForm = document.getElementById('guest-form');
-    const chatInputSection = document.getElementById('chat-input-section');
+    const chatInput = document.querySelector('.chat-input');
     const quickActions = document.getElementById('quick-actions');
     
     if (currentUser) {
-        // User is logged in - show chat input and quick actions
+        // User is logged in - check for existing active ticket
+        await loadActiveUserTicket();
+        
         guestForm.style.display = 'none';
-        chatInputSection.style.display = 'block';
+        chatInput.style.display = 'flex';
         quickActions.style.display = 'grid';
+        
+        // Load ticket history if exists
+        if (currentSupportTicket) {
+            await loadTicketChatHistory(currentSupportTicket.ticket_id);
+        }
+        
+        // Connect to WebSocket for authenticated user
+        connectSupportWebSocket(getSupportUserId());
     } else {
         // Guest user - show name input first
         guestForm.style.display = 'block';
-        chatInputSection.style.display = 'none';
+        chatInput.style.display = 'none';
         quickActions.style.display = 'none';
     }
     
@@ -3034,9 +3958,621 @@ function openSupportChat() {
     }, 100);
 }
 
+/**
+ * Get consistent user ID for support chat
+ */
+function getSupportUserId() {
+    if (currentUser) {
+        // Authenticated user: use consistent format
+        return `user-${currentUser.id}`;
+    } else {
+        // Guest user: use persistent session ID
+        let guestId = localStorage.getItem('guestUserId');
+        if (!guestId) {
+            guestId = `guest-${Date.now()}`;
+            localStorage.setItem('guestUserId', guestId);
+        }
+        return guestId;
+    }
+}
+
+/**
+ * Load active ticket for current user
+ */
+async function loadActiveUserTicket() {
+    if (!currentUser) return null;
+    
+    try {
+        const response = await fetch(`${API_BASE}/api/support/tickets/active`, {
+            headers: {
+                'Authorization': `Bearer ${localStorage.getItem('authToken')}`
+            }
+        });
+        
+        if (response.ok) {
+            const data = await response.json();
+            currentSupportTicket = data.ticket;
+            updateSupportChatStatus();
+            return currentSupportTicket;
+        }
+    } catch (error) {
+        console.error('Error loading active ticket:', error);
+    }
+    
+    return null;
+}
+
+/**
+ * Create new support ticket
+ */
+async function createNewSupportTicket(subject = 'Yêu cầu hỗ trợ') {
+    if (!currentUser) {
+        showNotification('Vui lòng đăng nhập để tạo ticket hỗ trợ', 'warning');
+        return null;
+    }
+    
+    try {
+        const response = await fetch(`${API_BASE}/api/support/tickets`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${localStorage.getItem('authToken')}`
+            },
+            body: JSON.stringify({
+                subject,
+                description: 'Người dùng yêu cầu hỗ trợ qua chat.',
+                priority: 'medium',
+                category: 'general',
+                status: 'waiting_support'
+            })
+        });
+        
+        if (response.ok) {
+            const data = await response.json();
+            currentSupportTicket = data.ticket;
+            updateSupportChatStatus();
+            
+            addSupportMessage(`✅ Đã tạo ticket hỗ trợ #${data.ticket.ticket_id}. Vui lòng đợi nhân viên hỗ trợ kết nối...`, 'bot');
+            showNotification(`Ticket #${data.ticket.ticket_id} đã được tạo`, 'success');
+            
+            return currentSupportTicket;
+        } else {
+            const errorData = await response.json();
+            throw new Error(errorData.message || 'Không thể tạo ticket');
+        }
+    } catch (error) {
+        console.error('Error creating ticket:', error);
+        showNotification('Lỗi tạo ticket hỗ trợ: ' + error.message, 'error');
+        return null;
+    }
+}
+
+/**
+ * Load chat history for a ticket
+ */
+async function loadTicketChatHistory(ticketId) {
+    try {
+        const response = await fetch(`${API_BASE}/api/support/tickets/${ticketId}/messages`, {
+            headers: {
+                'Authorization': `Bearer ${localStorage.getItem('authToken')}`
+            }
+        });
+        
+        if (response.ok) {
+            const data = await response.json();
+            const messagesContainer = document.getElementById('support-chat-messages');
+            
+            // Clear existing messages
+            messagesContainer.innerHTML = '<div class="welcome-message"><p>Lịch sử hỗ trợ đã được tải</p></div>';
+            
+            // Load historical messages
+            data.messages.forEach(message => {
+                addSupportMessage(
+                    message.content,
+                    message.sender_type,
+                    new Date(message.created_at)
+                );
+            });
+            
+            // Scroll to bottom
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+    } catch (error) {
+        console.error('Error loading ticket history:', error);
+    }
+}
+
+/**
+ * Update support chat status display
+ */
+function updateSupportChatStatus() {
+    const statusElement = document.querySelector('.chat-status');
+    
+    if (!statusElement) {
+        // Create status element if it doesn't exist
+        const chatHeader = document.querySelector('.chat-header');
+        if (chatHeader) {
+            const statusDiv = document.createElement('div');
+            statusDiv.className = 'chat-status';
+            chatHeader.appendChild(statusDiv);
+        }
+        return;
+    }
+    
+    if (currentSupportTicket) {
+        switch (currentSupportTicket.status) {
+            case 'waiting_support':
+                statusElement.innerHTML = '<i class="fas fa-clock"></i> Đang chờ hỗ trợ...';
+                statusElement.className = 'chat-status waiting';
+                break;
+            case 'in_progress':
+                statusElement.innerHTML = '<i class="fas fa-user-headset"></i> Đang được hỗ trợ';
+                statusElement.className = 'chat-status active';
+                break;
+            case 'resolved':
+                statusElement.innerHTML = '<i class="fas fa-check-circle"></i> Đã hoàn thành';
+                statusElement.className = 'chat-status resolved';
+                break;
+            default:
+                statusElement.innerHTML = '<i class="fas fa-comments"></i> Hỗ trợ trực tuyến';
+                statusElement.className = 'chat-status default';
+        }
+    } else {
+        statusElement.innerHTML = '<i class="fas fa-comments"></i> Hỗ trợ trực tuyến';
+        statusElement.className = 'chat-status default';
+    }
+}
+
+/**
+ * Initialize support chat when user logs in
+ */
+function initializeSupportChatForUser() {
+    if (currentUser) {
+        // Load active tickets when user logs in
+        loadActiveUserTicket().then(() => {
+            console.log('Support chat initialized for user:', currentUser.id);
+        });
+    }
+}
+
+/**
+ * Cleanup support chat when user logs out
+ */
+function cleanupSupportChat() {
+    currentSupportTicket = null;
+    
+    // Close WebSocket connection
+    if (supportChatSocket) {
+        supportChatSocket.close();
+        supportChatSocket = null;
+    }
+    
+    // Clear chat messages
+    const messagesContainer = document.getElementById('support-chat-messages');
+    if (messagesContainer) {
+        messagesContainer.innerHTML = '<div class="welcome-message"><p>👋 Xin chào! Chúng tôi có thể hỗ trợ gì cho bạn?</p></div>';
+    }
+    
+    // Reset status
+    updateSupportChatStatus();
+}
+
+/**
+ * Save room info to database (for website users - use public endpoint)
+ */
+async function saveRoomToDatabase(userId, userName) {
+    try {
+        const roomData = {
+            room_id: `support-user-${userId}`,
+            user_id: userId,
+            user_name: userName,
+            user_email: currentUser?.email || null,
+            is_guest: !currentUser,
+            is_active: true,
+            created_at: new Date().toISOString(),
+            last_activity: new Date().toISOString()
+        };
+        
+        console.log('💾 Saving room to database via public API:', roomData);
+        
+        const response = await fetch('https://api.zewk.fun/api/public/support/rooms', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(roomData)
+        });
+        
+        if (response.ok) {
+            const result = await response.json();
+            console.log('✅ Room saved to database:', result);
+            
+            // Also store locally for offline access
+            localStorage.setItem(`room-${roomData.room_id}`, JSON.stringify({
+                ...roomData,
+                created_locally: true,
+                synced_to_db: true
+            }));
+        } else {
+            console.error('❌ Failed to save room to database:', response.status);
+            // Fallback to local storage only
+            localStorage.setItem(`room-${roomData.room_id}`, JSON.stringify({
+                ...roomData,
+                created_locally: true,
+                synced_to_db: false
+            }));
+        }
+        
+    } catch (error) {
+        console.error('❌ Error saving room to database:', error);
+        // Fallback to local storage
+        const roomData = {
+            room_id: `support-user-${userId}`,
+            user_id: userId,
+            user_name: userName,
+            created_locally: true,
+            synced_to_db: false
+        };
+        localStorage.setItem(`room-support-user-${userId}`, JSON.stringify(roomData));
+    }
+}
+
+/**
+ * Save message to database using ticket-based system
+ */
+async function saveMessageToDatabase(messageData) {
+    try {
+        const dbMessage = {
+            room_id: messageData.room_id,
+            sender_id: messageData.sender_id,
+            sender_name: messageData.sender_name,
+            sender_type: messageData.sender_type,
+            content: messageData.content,
+            ticket_id: messageData.ticket_id,
+            timestamp: new Date(messageData.timestamp).toISOString()
+        };
+        
+        console.log('💾 Saving message to database (ticket-based):', dbMessage);
+        
+        // Use ticket-specific endpoint if ticket exists
+        const endpoint = messageData.ticket_id 
+            ? `${API_BASE}/api/support/tickets/${messageData.ticket_id}/messages`
+            : 'https://api.zewk.fun/api/public/support/messages';
+            
+        const headers = {
+            'Content-Type': 'application/json'
+        };
+        
+        // Add auth header for authenticated users
+        if (currentUser && localStorage.getItem('authToken')) {
+            headers['Authorization'] = `Bearer ${localStorage.getItem('authToken')}`;
+        }
+        
+        const response = await fetch(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(dbMessage)
+        });
+        
+        if (response.ok) {
+            const result = await response.json();
+            console.log('✅ Message saved to database:', result);
+            
+            // Note: Room activity update removed - using ticket-based system instead
+            
+            // Also store locally for offline access
+            const localMessages = JSON.parse(localStorage.getItem(`chat-${messageData.room_id}`) || '[]');
+            localMessages.push({
+                ...messageData,
+                id: result.message_id || Date.now(),
+                synced_to_db: true
+            });
+            localStorage.setItem(`chat-${messageData.room_id}`, JSON.stringify(localMessages));
+        } else {
+            console.error('❌ Failed to save message to database:', response.status);
+            // Fallback to local storage only
+            const localMessages = JSON.parse(localStorage.getItem(`chat-${messageData.room_id}`) || '[]');
+            localMessages.push({
+                ...messageData,
+                id: Date.now(),
+                synced_to_db: false
+            });
+            localStorage.setItem(`chat-${messageData.room_id}`, JSON.stringify(localMessages));
+        }
+        
+    } catch (error) {
+        console.error('❌ Error saving message to database:', error);
+        // Fallback to local storage
+        const localMessages = JSON.parse(localStorage.getItem(`chat-${messageData.room_id}`) || '[]');
+        localMessages.push({
+            ...messageData,
+            id: Date.now(),
+            synced_to_db: false
+        });
+        localStorage.setItem(`chat-${messageData.room_id}`, JSON.stringify(localMessages));
+    }
+}
+
+/**
+ * Update room last activity (local storage for website users)
+ */
+function updateLocalRoomActivity(roomId, lastMessage) {
+    try {
+        const roomInfo = {
+            room_id: roomId,
+            last_message: lastMessage,
+            last_activity: new Date().toISOString(),
+            updated_by: 'user'
+        };
+        
+        localStorage.setItem(`room-${roomId}`, JSON.stringify(roomInfo));
+        console.log('✅ Local room activity updated');
+    } catch (error) {
+        console.error('❌ Error updating local room activity:', error);
+    }
+}
+
+/**
+ * Update room last activity (using public API)
+ */
+async function updateRoomActivity(roomId, lastMessage) {
+    try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 second timeout
+        
+        const response = await fetch(`https://api.zewk.fun/api/public/support/rooms/${roomId}`, {
+            method: 'PATCH',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                last_message: lastMessage,
+                last_activity: new Date().toISOString()
+            }),
+            signal: controller.signal
+        });
+        
+        clearTimeout(timeoutId);
+        
+        if (response.ok) {
+            console.log('✅ Room activity updated via public API');
+            return true;
+        } else {
+            console.error('❌ Failed to update room activity:', response.status);
+            updateLocalRoomActivity(roomId, lastMessage); // Fallback to local
+            return false;
+        }
+    } catch (error) {
+        if (error.name === 'AbortError') {
+            console.warn('⏰ Room activity update timed out');
+        } else {
+            console.error('❌ Error updating room activity:', error);
+        }
+        updateLocalRoomActivity(roomId, lastMessage); // Fallback to local
+        return false;
+    }
+}
+
+function connectSupportWebSocket(userId, guestName = null) {
+    // Close existing connection if any
+    if (supportChatSocket) {
+        supportChatSocket.close();
+    }
+    
+    try {
+        // Connect to HiPet Chat Service
+        const wsUrl = `wss://hipet-chat.tocotoco.workers.dev/chat?user_id=${userId}`;
+        console.log('🔗 Connecting to support chat:', wsUrl);
+        
+        supportChatSocket = new WebSocket(wsUrl);
+        
+        supportChatSocket.onopen = async function(event) {
+            console.log('✅ Support chat connected');
+            supportChatReconnectAttempts = 0;
+            
+            // Create ticket if user doesn't have one
+            if (currentUser && !currentSupportTicket) {
+                await createNewSupportTicket();
+            }
+            
+            // Use ticket-based room ID
+            const roomId = currentSupportTicket 
+                ? `ticket-${currentSupportTicket.ticket_id}`
+                : `support-user-${userId}`;
+            
+            // Send room creation notification to WebSocket
+            supportChatSocket.send(JSON.stringify({
+                type: 'create_room',
+                room_id: roomId,
+                sender_id: userId,
+                sender_name: guestName || currentUser?.name || 'User',
+                sender_type: 'user',
+                ticket_id: currentSupportTicket?.ticket_id || null,
+                user_info: {
+                    id: userId,
+                    name: guestName || currentUser?.name || 'Guest',
+                    email: currentUser?.email || null,
+                    is_guest: !currentUser,
+                    ticket_id: currentSupportTicket?.ticket_id || null
+                }
+            }));
+            
+            // Then send join message
+            supportChatSocket.send(JSON.stringify({
+                type: 'join_room',
+                room_id: roomId,
+                sender_id: userId,
+                sender_name: guestName || currentUser?.name || 'User',
+                sender_type: 'user',
+                ticket_id: currentSupportTicket?.ticket_id || null
+            }));
+            
+            // Show connection status
+            updateChatConnectionStatus(true);
+        };
+        
+        supportChatSocket.onmessage = function(event) {
+            try {
+                const data = JSON.parse(event.data);
+                handleSupportChatMessage(data);
+            } catch (error) {
+                console.error('Error parsing chat message:', error);
+                addSupportMessage(`📨 ${event.data}`, 'system');
+            }
+        };
+        
+        supportChatSocket.onclose = function(event) {
+            console.log('🔌 Support chat disconnected:', event.code, event.reason);
+            updateChatConnectionStatus(false);
+            
+            // Try to reconnect if not intentional
+            if (event.code !== 1000 && supportChatReconnectAttempts < supportChatMaxReconnectAttempts) {
+                supportChatReconnectAttempts++;
+                console.log(`🔄 Reconnecting chat... (${supportChatReconnectAttempts}/${supportChatMaxReconnectAttempts})`);
+                setTimeout(() => {
+                    connectSupportWebSocket(userId, guestName);
+                }, 2000 * supportChatReconnectAttempts);
+            }
+        };
+        
+        supportChatSocket.onerror = function(error) {
+            console.error('❌ Support chat error:', error);
+            updateChatConnectionStatus(false, 'Lỗi kết nối');
+        };
+        
+    } catch (error) {
+        console.error('❌ Failed to create WebSocket connection:', error);
+        addSupportMessage('❌ Không thể kết nối đến hệ thống chat. Đang sử dụng chế độ offline.', 'system');
+    }
+}
+
+function handleSupportChatMessage(data) {
+    switch (data.type) {
+        case 'message':
+            const isFromSupport = data.sender_type === 'support' || data.sender_type === 'agent';
+            const currentUserId = getSupportUserId();
+            
+            // Only show message if it's from support (user messages are shown immediately when sent)
+            if (isFromSupport) {
+                addSupportMessage(data.content, 'support', {
+                    sender: data.sender_name,
+                    timestamp: data.timestamp
+                });
+                
+                // Hide typing indicator when support responds
+                hideTypingIndicator();
+            }
+            break;
+            
+        case 'ticket_status_update':
+            // Handle ticket status changes
+            if (data.status && currentSupportTicket) {
+                currentSupportTicket.status = data.status;
+                updateSupportChatStatus();
+                
+                let statusMessage = '';
+                switch (data.status) {
+                    case 'in_progress':
+                        statusMessage = '👤 Nhân viên hỗ trợ đã tham gia cuộc trò chuyện';
+                        break;
+                    case 'resolved':
+                        statusMessage = '✅ Ticket hỗ trợ đã được giải quyết';
+                        break;
+                    case 'waiting_support':
+                        statusMessage = '⏳ Đang chờ nhân viên hỗ trợ';
+                        break;
+                }
+                
+                if (statusMessage) {
+                    addSupportMessage(statusMessage, 'system');
+                }
+            }
+            break;
+            
+        case 'history':
+            // Load previous messages
+            if (data.messages && data.messages.length > 0) {
+                addSupportMessage('📚 Đang tải lịch sử chat...', 'system');
+                data.messages.forEach(msg => {
+                    if (msg.type === 'message') {
+                        const isFromSupport = msg.sender_type === 'support' || msg.sender_type === 'agent';
+                        addSupportMessage(msg.content, isFromSupport ? 'support' : 'user', {
+                            sender: msg.sender_name,
+                            timestamp: msg.timestamp
+                        });
+                    }
+                });
+            }
+            break;
+            
+        case 'agent_joined':
+            addSupportMessage(`👤 ${data.agent_name || 'Nhân viên hỗ trợ'} đã tham gia cuộc trò chuyện`, 'system');
+            // Update ticket status to in_progress
+            if (currentSupportTicket) {
+                currentSupportTicket.status = 'in_progress';
+                updateSupportChatStatus();
+            }
+            break;
+            
+        case 'agent_left':
+            addSupportMessage(`👤 ${data.agent_name || 'Nhân viên hỗ trợ'} đã rời khỏi cuộc trò chuyện`, 'system');
+            break;
+            
+        case 'user_joined':
+            addSupportMessage(`👤 ${data.message}`, 'system');
+            break;
+            
+        case 'user_left':
+            addSupportMessage(`👤 ${data.message}`, 'system');
+            break;
+            
+        case 'typing':
+            if (data.is_typing) {
+                showTypingIndicator(data.sender_name);
+            } else {
+                hideTypingIndicator();
+            }
+            break;
+            
+        case 'system':
+            addSupportMessage(`ℹ️ ${data.message}`, 'system');
+            break;
+            
+        case 'error':
+            addSupportMessage(`❌ ${data.message}`, 'system');
+            break;
+            
+        case 'pong':
+            console.log('🏓 Pong received from chat server');
+            break;
+            
+        default:
+            console.log('📨 Unknown chat message type:', data.type, data);
+    }
+}
+
+function updateChatConnectionStatus(connected, message = null) {
+    const statusElement = document.getElementById('connection-status');
+    if (statusElement) {
+        if (connected) {
+            statusElement.textContent = 'Trực tuyến';
+            console.log('✅ Chat status: Connected');
+        } else {
+            statusElement.textContent = message || 'Ngoại tuyến';
+            console.log('❌ Chat status: Disconnected -', message);
+        }
+    }
+}
+
 function closeSupportChat() {
     const popup = document.getElementById('support-chat-popup');
     popup.style.display = 'none';
+    
+    // Close WebSocket connection
+    if (supportChatSocket) {
+        supportChatSocket.close(1000, 'User closed chat');
+        supportChatSocket = null;
+    }
 }
 
 function minimizeChat() {
@@ -3073,17 +4609,25 @@ function startGuestChat() {
         return;
     }
     
+    // Create consistent guest ID using unified function
+    const guestId = getSupportUserId();
+    localStorage.setItem('guestUserName', name);
+    
     // Hide guest form and show chat input + quick actions
     const guestForm = document.getElementById('guest-form');
-    const chatInputSection = document.getElementById('chat-input-section');
+    const chatInput = document.querySelector('.chat-input');
     const quickActions = document.getElementById('quick-actions');
     
     guestForm.style.display = 'none';
-    chatInputSection.style.display = 'block';
+    chatInput.style.display = 'flex';
     quickActions.style.display = 'grid';
     
+    // Connect to WebSocket for guest user
+    console.log('🔗 Starting guest chat with ID:', guestId, 'Name:', name);
+    connectSupportWebSocket(guestId, name);
+    
     // Add welcome message
-    addSupportMessage(`Xin chào ${name}! 👋 Chúng tôi có thể hỗ trợ gì cho bạn?`, 'bot');
+    addSupportMessage(`Xin chào ${name}! 👋 Đang kết nối đến hỗ trợ viên...`, 'system');
     
     // Focus on message input
     setTimeout(() => {
@@ -3092,29 +4636,114 @@ function startGuestChat() {
     }, 100);
 }
 
-function sendSupportMessage() {
+async function sendSupportMessage() {
     const input = document.getElementById('support-message-input');
     const message = input.value.trim();
     
     if (!message) return;
     
-    // Add user message
-    addSupportMessage(message, 'user');
+    // Clear input immediately
     input.value = '';
     
     // Hide quick actions after first message
     const quickActions = document.getElementById('quick-actions');
     if (quickActions) quickActions.style.display = 'none';
     
-    // Show typing indicator
-    showTypingIndicator();
+    // For authenticated users, ensure ticket exists
+    if (currentUser && !currentSupportTicket) {
+        addSupportMessage('🔄 Đang tạo ticket hỗ trợ...', 'system');
+        await createNewSupportTicket();
+        
+        if (!currentSupportTicket) {
+            addSupportMessage('❌ Không thể tạo ticket hỗ trợ. Vui lòng thử lại.', 'system');
+            return;
+        }
+    }
     
-    // Simulate bot response
-    setTimeout(() => {
-        hideTypingIndicator();
-        const response = getBotResponse(message);
-        addSupportMessage(response, 'bot');
-    }, 1500 + Math.random() * 2000);
+    // Get or create user ID consistently
+    let userId;
+    let guestName = null;
+    
+    // Use unified user ID function
+    userId = getSupportUserId();
+    if (!currentUser) {
+        guestName = document.getElementById('guest-name')?.value || localStorage.getItem('guestUserName') || 'Guest';
+    }
+    
+    const roomId = currentSupportTicket 
+        ? `ticket-${currentSupportTicket.ticket_id}`
+        : `support-user-${userId}`;
+    
+    console.log('🆔 User ID for chat:', userId, '| Room ID:', roomId);
+    
+    // Ensure WebSocket connection exists
+    if (!supportChatSocket || supportChatSocket.readyState !== WebSocket.OPEN) {
+        console.log('🔄 WebSocket not connected, attempting to connect...');
+        addSupportMessage('🔄 Đang kết nối đến hỗ trợ...', 'system');
+        connectSupportWebSocket(userId, guestName);
+        
+        // Wait for connection then send message
+        setTimeout(() => {
+            if (supportChatSocket && supportChatSocket.readyState === WebSocket.OPEN) {
+                sendMessageViaWebSocket(message, userId, guestName);
+            } else {
+                addSupportMessage('❌ Không thể kết nối đến hỗ trợ. Vui lòng thử lại sau.', 'system');
+            }
+        }, 2000);
+        return;
+    }
+    
+    // Send message via WebSocket
+    sendMessageViaWebSocket(message, userId, guestName);
+}
+
+function sendMessageViaWebSocket(message, userId, guestName) {
+    const roomId = currentSupportTicket 
+        ? `ticket-${currentSupportTicket.ticket_id}`
+        : `support-user-${userId}`;
+        
+    const messageData = {
+        type: 'message',
+        content: message,
+        sender_id: userId,
+        sender_name: currentUser ? currentUser.name : guestName || 'Guest',
+        sender_type: 'user',
+        room_id: roomId,
+        ticket_id: currentSupportTicket?.ticket_id || null,
+        timestamp: Date.now()
+    };
+    
+    console.log('📨 Sending message via WebSocket:', messageData);
+    
+    // Show user message immediately in UI
+    addSupportMessage(messageData.content, 'user', {
+        sender: messageData.sender_name,
+        timestamp: messageData.timestamp
+    });
+    
+    // Save message to database first
+    saveMessageToDatabase(messageData);
+    
+    try {
+        if (supportChatSocket && supportChatSocket.readyState === WebSocket.OPEN) {
+            supportChatSocket.send(JSON.stringify(messageData));
+            console.log('✅ Message sent successfully');
+            
+            // Show typing indicator to indicate support agent might be responding
+            showTypingIndicator('Hỗ trợ viên đang trả lời...');
+            
+            // Hide typing indicator after 10 seconds if no response
+            setTimeout(() => {
+                hideTypingIndicator();
+            }, 10000);
+        } else {
+            console.error('❌ WebSocket not open, state:', supportChatSocket?.readyState);
+            addSupportMessage('❌ Kết nối không ổn định. Đang thử kết nối lại...', 'system');
+        }
+    } catch (error) {
+        console.error('❌ Error sending message:', error);
+        addSupportMessage('❌ Không thể gửi tin nhắn. Vui lòng thử lại.', 'system');
+    }
 }
 
 function quickMessage(message) {
@@ -3125,67 +4754,71 @@ function quickMessage(message) {
     }
 }
 
-function addSupportMessage(text, sender) {
+function toggleEmojiPicker() {
+    // Placeholder for emoji picker functionality
+    console.log('Emoji picker not implemented yet');
+    showNotification('Emoji picker sẽ được cập nhật trong phiên bản tới!', 'info');
+}
+
+function minimizeChat() {
+    const container = document.querySelector('.chat-popup-container');
+    if (container) {
+        container.classList.toggle('minimized');
+    }
+}
+
+function addSupportMessage(text, sender, metadata = {}) {
     const messagesContainer = document.getElementById('support-chat-messages');
     
-    // Create message group if it's a new conversation group
-    let messageGroup = messagesContainer.querySelector('.message-group:last-child');
-    if (!messageGroup) {
-        messageGroup = document.createElement('div');
-        messageGroup.className = 'message-group';
-        messagesContainer.appendChild(messageGroup);
-    }
-    
+    // Create message element
     const messageDiv = document.createElement('div');
-    messageDiv.className = `message ${sender}-message`;
+    messageDiv.className = `message ${sender}`;
     
-    const now = new Date();
-    const timeString = now.toLocaleTimeString('vi-VN', { 
+    // Use provided timestamp or current time
+    const timestamp = metadata.timestamp ? new Date(metadata.timestamp) : new Date();
+    const timeString = timestamp.toLocaleTimeString('vi-VN', { 
         hour: '2-digit', 
         minute: '2-digit' 
     });
     
-    messageDiv.innerHTML = `
-        <div class="message-bubble">
-            <p>${text}</p>
-        </div>
-        <span class="message-time">${timeString}</span>
-    `;
+    // Create message bubble
+    const messageBubble = document.createElement('div');
+    messageBubble.className = 'message-bubble';
+    messageBubble.innerHTML = `<p>${text}</p>`;
     
-    messageGroup.appendChild(messageDiv);
+    // Add time
+    const messageTime = document.createElement('div');
+    messageTime.className = 'message-time';
+    messageTime.textContent = timeString;
+    
+    messageDiv.appendChild(messageBubble);
+    messageDiv.appendChild(messageTime);
+    
+    messagesContainer.appendChild(messageDiv);
     scrollChatToBottom();
 }
 
-function showTypingIndicator() {
-    const messagesContainer = document.getElementById('support-chat-messages');
+function showTypingIndicator(senderName = 'Hỗ trợ') {
+    // Remove existing typing indicator
+    hideTypingIndicator();
     
-    // Create typing message group
-    const typingGroup = document.createElement('div');
-    typingGroup.className = 'message-group';
-    typingGroup.id = 'typing-indicator';
-    
-    const typingDiv = document.createElement('div');
-    typingDiv.className = 'message bot-message';
-    
-    typingDiv.innerHTML = `
-        <div class="message-bubble">
-            <div class="typing-dots">
-                <span></span>
-                <span></span>
-                <span></span>
-            </div>
-        </div>
-    `;
-    
-    typingGroup.appendChild(typingDiv);
-    messagesContainer.appendChild(typingGroup);
-    scrollChatToBottom();
+    const typingIndicator = document.getElementById('typing-indicator');
+    if (typingIndicator) {
+        typingIndicator.style.display = 'flex';
+    }
 }
 
 function hideTypingIndicator() {
     const typingIndicator = document.getElementById('typing-indicator');
     if (typingIndicator) {
-        typingIndicator.remove();
+        typingIndicator.style.display = 'none';
+    }
+}
+
+function hideTypingIndicator() {
+    const typingIndicator = document.getElementById('typing-indicator');
+    if (typingIndicator) {
+        typingIndicator.style.display = 'none';
     }
 }
 
@@ -3194,22 +4827,6 @@ function scrollChatToBottom() {
     setTimeout(() => {
         messagesContainer.scrollTop = messagesContainer.scrollHeight;
     }, 100);
-}
-
-function getBotResponse(userMessage) {
-    const lowerMessage = userMessage.toLowerCase();
-    
-    if (lowerMessage.includes('tài khoản') || lowerMessage.includes('đăng nhập')) {
-        return '🔐 Tôi hiểu bạn cần hỗ trợ về tài khoản. Bạn gặp vấn đề gì cụ thể? Quên mật khẩu, không đăng nhập được, hay cần đổi thông tin?';
-    } else if (lowerMessage.includes('giao dịch') || lowerMessage.includes('thanh toán')) {
-        return '💳 Về vấn đề giao dịch, tôi có thể hỗ trợ bạn kiểm tra lịch sử, hoàn tiền, hoặc các vấn đề thanh toán. Bạn có thể mô tả chi tiết hơn không?';
-    } else if (lowerMessage.includes('đăng tin') || lowerMessage.includes('thú cưng')) {
-        return '🐾 Để đăng tin bán thú cưng hiệu quả, bạn cần: 1) Ảnh chất lượng cao, 2) Mô tả chi tiết, 3) Giá cả hợp lý. Bạn cần hỗ trợ phần nào cụ thể?';
-    } else if (lowerMessage.includes('lỗi') || lowerMessage.includes('không')) {
-        return '🔧 Tôi sẽ giúp bạn khắc phục lỗi kỹ thuật. Vui lòng mô tả lỗi bạn gặp: không tải được trang, lỗi thanh toán, hay lỗi upload ảnh?';
-    } else {
-        return '🤝 Cảm ơn bạn đã liên hệ! Tôi đã ghi nhận câu hỏi của bạn. Đội ngũ hỗ trợ sẽ phản hồi trong thời gian sớm nhất. Bạn có câu hỏi gì khác không?';
-    }
 }
 
 function attachFile() {
@@ -3247,6 +4864,20 @@ function rateChatSupport(rating) {
     }, 1500);
 }
 
+// Legacy ticket creation function - now redirects to new system
+async function createSupportTicket() {
+    if (!currentUser) {
+        showNotification('Vui lòng đăng nhập để tạo ticket hỗ trợ', 'warning');
+        return;
+    }
+    
+    // Use the new ticket system
+    const ticket = await createNewSupportTicket('Hỗ trợ từ Chat');
+    if (ticket) {
+        showNotification(`Ticket #${ticket.ticket_id} đã được tạo thành công`, 'success');
+    }
+}
+
 // Global functions for ad controls
 function closeFloatingAd() {
     const floatingContainer = document.getElementById('floating-ad');
@@ -3273,7 +4904,7 @@ function createPetElement(pet) {
         <div class="pet-info">
             <h3 class="pet-name">${pet.name}</h3>
             <div class="pet-details">
-                <span><i class="fas fa-birthday-cake"></i> ${formatAge(pet.age)}</span>
+                <span><i class="fas fa-birthday-cake"></i> ${formatAge(pet.age_months)}</span>
                 <span><i class="fas fa-venus-mars"></i> ${pet.gender === 'male' ? 'Đực' : 'Cái'}</span>
                 <span><i class="fas fa-map-marker-alt"></i> ${pet.location}</span>
             </div>
@@ -3433,55 +5064,16 @@ let supportChat = {
     },
     
     sendMessage: function(message = null) {
+        // Delegate to main WebSocket function
         const input = document.getElementById('support-message-input');
-        const messageText = message || input.value.trim();
-        
-        if (!messageText) return;
-        
-        this.addMessage(messageText, 'user');
-        if (!message) input.value = '';
-        
-        // Hide suggestions after first message
-        document.getElementById('chat-suggestions').style.display = 'none';
-        
-        // Send to backend
-        this.sendToSupport(messageText);
-        
-        // Show typing indicator
-        this.showTypingIndicator();
-        
-        // Simulate bot response
-        setTimeout(() => {
-            this.hideTypingIndicator();
-            const response = this.getBotResponse(messageText);
-            this.addMessage(response, 'bot');
-        }, 1500 + Math.random() * 2000);
+        if (message) {
+            input.value = message;
+        }
+        sendSupportMessage(); // Use the main WebSocket function
     },
     
     quickMessage: function(message) {
         this.sendMessage(message);
-    },
-    
-    getBotResponse: function(userMessage) {
-        const lowerMessage = userMessage.toLowerCase();
-        
-        if (lowerMessage.includes('tài khoản') || lowerMessage.includes('đăng nhập')) {
-            return '🔐 Tôi hiểu bạn cần hỗ trợ về tài khoản. Bạn gặp vấn đề gì cụ thể? Quên mật khẩu, không đăng nhập được, hay cần đổi thông tin?';
-        } else if (lowerMessage.includes('giao dịch') || lowerMessage.includes('thanh toán')) {
-            return '💳 Về vấn đề giao dịch, tôi có thể hỗ trợ bạn kiểm tra lịch sử, hoàn tiền, hoặc các vấn đề thanh toán. Bạn có thể mô tả chi tiết hơn không?';
-        } else if (lowerMessage.includes('đăng tin') || lowerMessage.includes('thú cưng')) {
-            return '🐾 Để đăng tin bán thú cưng hiệu quả, bạn cần: 1) Ảnh chất lượng cao, 2) Mô tả chi tiết, 3) Giá cả hợp lý. Bạn cần hỗ trợ phần nào cụ thể?';
-        } else if (lowerMessage.includes('lỗi') || lowerMessage.includes('không')) {
-            return '🔧 Tôi sẽ giúp bạn khắc phục lỗi kỹ thuật. Vui lòng mô tả lỗi bạn gặp: không tải được trang, lỗi thanh toán, hay lỗi upload ảnh?';
-        } else {
-            const responses = [
-                '✨ Cảm ơn bạn đã liên hệ. Tôi đã ghi nhận thông tin và sẽ hỗ trợ bạn ngay.',
-                '🤝 Để tôi tìm hiểu thêm về vấn đề này. Bạn có thể cung cấp thêm chi tiết không?',
-                '📝 Tôi đã ghi nhận yêu cầu của bạn. Bộ phận chuyên môn sẽ phản hồi trong vòng 15 phút.',
-                '💡 Bạn có thể cung cấp thêm thông tin cụ thể để chúng tôi hỗ trợ hiệu quả hơn không?'
-            ];
-            return responses[Math.floor(Math.random() * responses.length)];
-        }
     },
     
     showInputError: function(input, message) {
@@ -3732,31 +5324,6 @@ function minimizeChat() {
     } else {
         popup.classList.add('minimized');
     }
-}
-
-function sendSupportMessage() {
-    const input = document.getElementById('support-message-input');
-    const message = input.value.trim();
-    
-    if (!message) return;
-    
-    // Add user message
-    addSupportMessage(message, 'user');
-    input.value = '';
-    
-    // Hide suggestions after first message
-    const suggestions = document.getElementById('chat-suggestions');
-    if (suggestions) suggestions.style.display = 'none';
-    
-    // Show typing indicator
-    showTypingIndicator();
-    
-    // Simulate bot response
-    setTimeout(() => {
-        hideTypingIndicator();
-        const response = getBotResponse(message);
-        addSupportMessage(response, 'bot');
-    }, 1500 + Math.random() * 2000);
 }
 
 function quickMessage(message) {
@@ -4030,37 +5597,31 @@ function resetPetForm() {
     document.getElementById('image-preview').innerHTML = '';
 }
 
-function loadMyActivePosts() {
+async function loadMyActivePosts() {
     if (!currentUser) return;
     
     const container = document.getElementById('active-posts');
     container.innerHTML = '<div class="loading">Đang tải...</div>';
     
-    // Get user's active pets from API
-    fetch(`${API_BASE}/api/users/${currentUser.id}`, {
-        headers: {
-            'Authorization': `Bearer ${localStorage.getItem('authToken')}`
-        }
-    })
-    .then(response => response.json())
-    .then(userData => {
-        const pets = userData.pets || [];
-        const activePets = pets.filter(pet => pet.status === 'available');
+    try {
+        // Use enhanced user API that includes pets data
+        const userData = await loadEnhancedUserData();
+        const pets = userData?.pets || [];
         
-        if (activePets.length === 0) {
+        if (pets.length === 0) {
             container.innerHTML = `
                 <div class="empty-state">
                     <i class="fas fa-paw" style="font-size: 3rem; color: #ddd; margin-bottom: 1rem;"></i>
-                    <p>Chưa có tin đăng nào</p>
-                    <button class="btn btn-primary" onclick="switchSellTab('new-post')">
-                        <i class="fas fa-plus"></i> Đăng tin đầu tiên
+                    <p>Bạn chưa có thú cưng nào đang bán</p>
+                    <button class="btn btn-primary" onclick="openSellModal()">
+                        <i class="fas fa-plus"></i> Đăng bán thú cưng
                     </button>
                 </div>
             `;
             return;
         }
         
-        container.innerHTML = activePets.map(pet => `
+        container.innerHTML = pets.map(pet => `
             <div class="post-item active">
                 <div class="post-image">
                     <img src="${getPrimaryImage(pet) || 'https://via.placeholder.com/80/ff69b4/ffffff?text=🐾'}" alt="Pet">
@@ -4091,10 +5652,9 @@ function loadMyActivePosts() {
         // Update header stats
         const header = document.querySelector('.posts-header h4');
         if (header) {
-            header.innerHTML = `<i class="fas fa-list"></i> Tin đang đăng (${activePets.length})`;
+            header.innerHTML = `<i class="fas fa-list"></i> Tin đang đăng (${pets.length})`;
         }
-    })
-    .catch(error => {
+    } catch (error) {
         console.error('Load active posts error:', error);
         container.innerHTML = `
             <div class="error-state">
@@ -4102,7 +5662,7 @@ function loadMyActivePosts() {
                 <p>Có lỗi khi tải danh sách tin đăng</p>
             </div>
         `;
-    });
+    }
 }
 
 function loadPostHistory() {
@@ -4457,8 +6017,8 @@ async function loadConversations() {
         });
         
         if (response.ok) {
-            const conversations = await response.json();
-            displayConversations(conversations);
+            const data = await response.json();
+            displayConversations(data.conversations || []);
         }
     } catch (error) {
         console.error('Load conversations error:', error);
@@ -4474,16 +6034,16 @@ function displayConversations(conversations) {
     conversations.forEach(conversation => {
         const div = document.createElement('div');
         div.className = 'conversation-item';
-        div.onclick = () => openChat(conversation.other_user_id, conversation.other_user_name);
+        div.onclick = () => openChat(conversation.other_participant_id, conversation.other_participant_name);
         
         div.innerHTML = `
             <div class="conversation-avatar">
-                <i class="fas fa-user"></i>
+                <img src="${conversation.other_participant_avatar || '/images/default-avatar.svg'}" alt="${conversation.other_participant_name}">
             </div>
             <div class="conversation-content">
-                <div class="conversation-name">${conversation.other_user_name}</div>
-                <div class="conversation-last-message">${conversation.last_message}</div>
-                <div class="conversation-time">${formatTimeAgo(conversation.last_message_time)}</div>
+                <div class="conversation-name">${conversation.other_participant_name}</div>
+                <div class="conversation-last-message">${conversation.last_message || 'Chưa có tin nhắn'}</div>
+                <div class="conversation-time">${conversation.last_message_time ? formatTimeAgo(conversation.last_message_time) : ''}</div>
             </div>
             ${conversation.unread_count > 0 ? `<div class="conversation-unread">${conversation.unread_count}</div>` : ''}
         `;
@@ -4496,29 +6056,80 @@ async function openChat(userId, userName) {
     currentChat = { userId, userName };
     
     // Update chat header
-    const chatHeader = document.querySelector('.chat-header h3');
+    const chatHeader = document.querySelector('#chat-modal .chat-header h3');
     if (chatHeader) {
         chatHeader.textContent = userName;
     }
     
+    // Show chat input
+    const chatInputContainer = document.getElementById('chat-input-container');
+    if (chatInputContainer) {
+        chatInputContainer.style.display = 'block';
+    }
+    
     // Load messages
     await loadChatMessages(userId);
-    
-    // Show chat modal
-    showModal('chat-modal');
 }
 
-async function loadChatMessages(otherUserId) {
+async function getOrCreateConversation(participantId) {
     try {
-        const response = await fetch(`${API_BASE}/api/chat/messages?other_user_id=${otherUserId}`, {
+        // First try to get existing conversations
+        const response = await fetch(`${API_BASE}/api/chat/conversations`, {
             headers: {
                 'Authorization': `Bearer ${localStorage.getItem('authToken')}`
             }
         });
         
         if (response.ok) {
-            const messages = await response.json();
-            displayChatMessages(messages);
+            const data = await response.json();
+            const existingConversation = data.conversations.find(conv => 
+                conv.other_participant_id === participantId
+            );
+            
+            if (existingConversation) {
+                return existingConversation.id;
+            }
+        }
+        
+        // Create new conversation if none exists
+        const createResponse = await fetch(`${API_BASE}/api/chat/conversations`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${localStorage.getItem('authToken')}`
+            },
+            body: JSON.stringify({
+                participant_id: participantId,
+                subject: 'Trò chuyện về thú cưng'
+            })
+        });
+        
+        if (createResponse.ok) {
+            const createData = await createResponse.json();
+            return createData.conversation_id;
+        }
+        
+    } catch (error) {
+        console.error('Get or create conversation error:', error);
+    }
+    return null;
+}
+
+async function loadChatMessages(otherUserId) {
+    try {
+        // First, find or create conversation with this user
+        let conversationId = await getOrCreateConversation(otherUserId);
+        if (!conversationId) return;
+        
+        const response = await fetch(`${API_BASE}/api/chat/conversations/${conversationId}`, {
+            headers: {
+                'Authorization': `Bearer ${localStorage.getItem('authToken')}`
+            }
+        });
+        
+        if (response.ok) {
+            const data = await response.json();
+            displayChatMessages(data.messages || []);
         }
     } catch (error) {
         console.error('Load messages error:', error);
@@ -4536,7 +6147,7 @@ function displayChatMessages(messages) {
         div.className = `message ${message.sender_id === currentUser.id ? 'sent' : 'received'}`;
         
         div.innerHTML = `
-            <div class="message-content">${message.message}</div>
+            <div class="message-content">${message.content}</div>
             <div class="message-time">${formatTimeAgo(message.created_at)}</div>
         `;
         
@@ -4555,15 +6166,19 @@ async function sendChatMessage() {
     input.value = '';
     
     try {
-        const response = await fetch(`${API_BASE}/api/chat/messages`, {
+        // Get or create conversation
+        let conversationId = await getOrCreateConversation(currentChat.userId);
+        if (!conversationId) return;
+        
+        const response = await fetch(`${API_BASE}/api/chat/conversations/${conversationId}/messages`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${localStorage.getItem('authToken')}`
             },
             body: JSON.stringify({
-                receiverId: currentChat.userId,
-                message: message
+                content: message,
+                message_type: 'text'
             })
         });
         
@@ -4694,6 +6309,10 @@ async function deletePetAPI(petId) {
         
         if (response.ok) {
             showNotification('Đã xóa tin đăng thành công', 'success');
+            
+            // Invalidate user data cache since pets have changed
+            invalidateUserDataCache();
+            
             loadMyActivePosts(); // Reload list
         } else {
             showNotification(result.message || 'Lỗi xóa tin đăng', 'error');
@@ -4855,18 +6474,48 @@ function formatTimeAgo(timestamp) {
 async function updateUserBalance() {
     if (!currentUser) return;
     
+    // Check if we have version data to compare
+    const storedVersions = JSON.parse(localStorage.getItem('dataVersions') || '{}');
+    const currentVersionWallet = storedVersions.Version_Wallet;
+    
+    // Check if we have cached balance with version info
+    if (userDataCache.data && userDataCache.cachedWalletVersion && 
+        currentVersionWallet && userDataCache.cachedWalletVersion === currentVersionWallet) {
+        console.log('Using cached wallet balance (version unchanged):', currentVersionWallet);
+        updateBalanceDisplay(userDataCache.data.balance || currentUser.balance || 0);
+        return;
+    }
+    
     try {
-        const response = await fetch(`${API_BASE}/api/users/${currentUser.id}`, {
+        console.log('Fetching fresh user balance (wallet version changed or no cache)');
+        // Use verify endpoint to get both user data and latest versions
+        const response = await fetch(`${API_BASE}/api/auth/verify`, {
             headers: {
                 'Authorization': `Bearer ${localStorage.getItem('authToken')}`
             }
         });
         
         if (response.ok) {
-            const userData = await response.json();
-            currentUser.balance = userData.balance;
-            localStorage.setItem('currentUser', JSON.stringify(currentUser));
-            updateBalanceDisplay(userData.balance);
+            const result = await response.json();
+            
+            if (result.success && result.user && result.versions) {
+                // Update user data 
+                currentUser.balance = result.user.balance;
+                localStorage.setItem('currentUser', JSON.stringify(currentUser));
+                
+                // Update stored versions with latest data
+                localStorage.setItem('dataVersions', JSON.stringify(result.versions));
+                
+                // Update cache with new wallet version and balance
+                if (!userDataCache.data) {
+                    userDataCache.data = {};
+                }
+                userDataCache.data.balance = result.user.balance;
+                userDataCache.cachedWalletVersion = result.versions.Version_Wallet;
+                
+                console.log('Updated wallet balance and cached with new version:', result.versions.Version_Wallet);
+                updateBalanceDisplay(result.user.balance);
+            }
         }
     } catch (error) {
         console.error('Update balance error:', error);
@@ -5429,7 +7078,7 @@ function filterPets() {
         }
         
         // Age filter
-        if (ageFilter && pet.age.toString() !== ageFilter) {
+        if (ageFilter && pet.age_months.toString() !== ageFilter) {
             return false;
         }
         
@@ -5825,7 +7474,7 @@ class PetCarousel {
                         </span>
                         <span class="carousel-pet-tag">
                             <i class="fas fa-birthday-cake"></i>
-                            ${formatAge(pet.age)}
+                            ${formatAge(pet.age_months)}
                         </span>
                     </div>
                     <div class="carousel-pet-price">
@@ -5864,7 +7513,9 @@ class PetCarousel {
         const itemWidth = 100 / this.itemsPerView;
         const translateX = -(this.currentIndex * itemWidth);
         
-        this.track.style.transform = `translateX(${translateX}%)`;
+        // Use CSS custom property instead of inline style
+        this.track.style.setProperty('--carousel-translateX', `${translateX}%`);
+        this.track.style.transform = `translateX(var(--carousel-translateX, 0%))`;
         this.updateIndicators();
         this.updateNavigationButtons();
     }
@@ -5891,11 +7542,12 @@ class PetCarousel {
         // Handle infinite scroll wrap-around
         if (this.currentIndex < this.featuredPets.length) {
             this.currentIndex = this.featuredPets.length * 2 - 1;
-            this.track.style.transition = 'none';
+            this.track.classList.add('no-transition');
             this.updateCarousel();
             
             setTimeout(() => {
-                this.track.style.transition = 'transform 0.6s cubic-bezier(0.25, 0.46, 0.45, 0.94)';
+                this.track.classList.remove('no-transition');
+                this.track.classList.add('smooth-transition');
                 this.currentIndex--;
                 this.updateCarousel();
             }, 50);
@@ -5910,11 +7562,12 @@ class PetCarousel {
         // Handle infinite scroll wrap-around
         if (this.currentIndex >= this.featuredPets.length * 2) {
             this.currentIndex = this.featuredPets.length + 1;
-            this.track.style.transition = 'none';
+            this.track.classList.add('no-transition');
             this.updateCarousel();
             
             setTimeout(() => {
-                this.track.style.transition = 'transform 0.6s cubic-bezier(0.25, 0.46, 0.45, 0.94)';
+                this.track.classList.remove('no-transition');
+                this.track.classList.add('smooth-transition');
                 this.currentIndex++;
                 this.updateCarousel();
             }, 50);
@@ -6407,7 +8060,7 @@ function sortPets() {
             sortedPets.sort((a, b) => b.price - a.price);
             break;
         case 'popular':
-            sortedPets.sort((a, b) => (b.view_count || 0) - (a.view_count || 0));
+            sortedPets.sort((a, b) => (b.views || 0) - (a.views || 0));
             break;
         case 'featured':
             sortedPets.sort((a, b) => {
@@ -6484,7 +8137,7 @@ function applyFilter(pets, filterKey, filterValue) {
             
         case 'age':
             const [minAge, maxAge] = filterValue.split('-').map(Number);
-            return pets.filter(pet => pet.age >= minAge && pet.age <= maxAge);
+            return pets.filter(pet => pet.age_months >= minAge && pet.age_months <= maxAge);
             
         case 'gender':
             return pets.filter(pet => pet.gender === filterValue);
@@ -6589,10 +8242,17 @@ async function showPetDetails(petId) {
     try {
         showLoading(true);
         
-        // Try to get pet details from cache first, then API
-        const pet = await apiCache.getOrFetch(
-            `pet-details-${petId}`,
-            async () => {
+        // First try to find pet in the global pets array (most efficient)
+        let pet = pets.find(p => p.id == petId);
+        
+        if (!pet) {
+            // If not found in global array, try the cache
+            pet = apiCache.getPet(petId);
+        }
+        
+        if (!pet) {
+            // Only make API call as last resort
+            try {
                 const response = await fetch(`${API_BASE}/api/pets/${petId}`, {
                     headers: {
                         'Content-Type': 'application/json'
@@ -6606,10 +8266,15 @@ async function showPetDetails(petId) {
                     throw new Error(`HTTP error! status: ${response.status}`);
                 }
 
-                return await response.json();
-            },
-            apiCache.defaultTTL
-        );
+                pet = await response.json();
+                
+                // Cache the result for future use
+                apiCache.cachePet(petId, pet);
+            } catch (apiError) {
+                console.error('API error loading pet:', apiError);
+                throw new Error('Không thể tải thông tin thú cưng');
+            }
+        }
 
         if (!pet || !pet.id) {
             throw new Error('Pet not found');
@@ -6711,14 +8376,14 @@ function createPetDetailsModal(pet) {
                                 <div class="info-icon"><i class="fas fa-paw"></i></div>
                                 <div class="info-content">
                                     <span class="info-label">Loại</span>
-                                    <span class="info-value">${getCategoryLabel(pet.category)}</span>
+                                    <span class="info-value">${getCategoryLabel(pet.species || pet.breed)}</span>
                                 </div>
                             </div>
                             <div class="info-card">
                                 <div class="info-icon"><i class="fas fa-birthday-cake"></i></div>
                                 <div class="info-content">
                                     <span class="info-label">Tuổi</span>
-                                    <span class="info-value">${formatAge(pet.age)}</span>
+                                    <span class="info-value">${formatAge(pet.age_months)}</span>
                                 </div>
                             </div>
                             <div class="info-card">
@@ -6834,8 +8499,19 @@ function createPetDetailsModal(pet) {
     document.body.appendChild(modal);
     console.log('Pet modal appended to body');
     
-    // Load additional images if available
-    loadPetImages(pet.id);
+    // Use images data that's already available from the pet object instead of calling loadPetImages
+    if (pet.images && pet.images.length > 1) {
+        const thumbnailsContainer = document.getElementById('pet-thumbnails');
+        if (thumbnailsContainer) {
+            thumbnailsContainer.innerHTML = pet.images.map((image, index) => `
+                <div class="thumbnail ${image.is_primary ? 'active' : ''}" 
+                     onclick="changeMainImage('${image.url || image.image_url}', ${index})">
+                    <img src="${image.url || image.image_url}" alt="Pet image ${index + 1}"
+                         onerror="this.parentElement.style.display='none'">
+                </div>
+            `).join('');
+        }
+    }
     
     // Prevent body scrolling and add modal class
     document.body.style.overflow = 'hidden';
@@ -6848,52 +8524,8 @@ function createPetDetailsModal(pet) {
         }
     });
 }
-async function loadPetImages(petId) {
-    try {
-        // First try to get images from cached pets_all data
-        const cacheKey = 'pets_all';
-        const cachedPets = apiCache.get(cacheKey);
-        
-        if (cachedPets) {
-            const pet = cachedPets.find(p => p.id == petId);
-            if (pet && pet.images && pet.images.length > 0) {
-                console.log('Using cached pet images:', pet.images);
-                
-                if (pet.images.length > 1) {
-                    const thumbnailsContainer = document.getElementById('pet-thumbnails');
-                    thumbnailsContainer.innerHTML = pet.images.map((image, index) => `
-                        <div class="thumbnail ${image.is_primary ? 'active' : ''}" 
-                             onclick="changeMainImage('${image.url || image.image_url}', ${index})">
-                            <img src="${image.url || image.image_url}" alt="Pet image ${index + 1}"
-                                 onerror="this.parentElement.style.display='none'">
-                        </div>
-                    `).join('');
-                }
-                return;
-            }
-        }
-        
-        // Fallback: Use API call if not in cache
-        const response = await fetch(`${API_BASE}/api/pets/${petId}/images`);
-        if (response.ok) {
-            const data = await response.json();
-            const images = data.images || [];
-            
-            if (images.length > 1) {
-                const thumbnailsContainer = document.getElementById('pet-thumbnails');
-                thumbnailsContainer.innerHTML = images.map((image, index) => `
-                    <div class="thumbnail ${index === 0 ? 'active' : ''}" 
-                         onclick="changeMainImage('${image}', ${index})">
-                        <img src="${image}" alt="Pet image ${index + 1}"
-                             onerror="this.parentElement.style.display='none'">
-                    </div>
-                `).join('');
-            }
-        }
-    } catch (error) {
-        console.error('Error loading pet images:', error);
-    }
-}
+// Note: loadPetImages function removed as images are now loaded directly from pet data
+// This eliminates the duplicate API call that was causing resource waste
 
 function changeMainImage(imageUrl, index) {
     const mainImage = document.getElementById('main-pet-image');
@@ -6961,11 +8593,46 @@ async function toggleFavorite(petId) {
             const data = await response.json();
             showNotification(data.message, 'success');
             
-            // Update UI
-            const favoriteBtn = document.querySelector(`[data-pet-id="${petId}"] .favorite-btn`);
-            if (favoriteBtn) {
-                favoriteBtn.classList.toggle('favorited');
+            // Update cached pets data to ensure persistence after page reload
+            if (window.pets) {
+                const petInPets = window.pets.find(p => p.id === petId);
+                if (petInPets) {
+                    petInPets.is_favorited = data.favorited;
+                    petInPets.favorites = data.favorited ? 
+                        (petInPets.favorites || 0) + 1 : 
+                        Math.max(0, (petInPets.favorites || 0) - 1);
+                }
             }
+            
+            if (window.allPets) {
+                const petInAllPets = window.allPets.find(p => p.id === petId);
+                if (petInAllPets) {
+                    petInAllPets.is_favorited = data.favorited;
+                    petInAllPets.favorites = data.favorited ? 
+                        (petInAllPets.favorites || 0) + 1 : 
+                        Math.max(0, (petInAllPets.favorites || 0) - 1);
+                }
+            }
+            
+            // Update UI - find all instances of this pet and update favorite status
+            const petCards = document.querySelectorAll(`[data-pet-id="${petId}"]`);
+            petCards.forEach(card => {
+                const favoriteBtn = card.querySelector('.favorite-btn');
+                if (favoriteBtn) {
+                    if (data.favorited) {
+                        favoriteBtn.classList.add('favorited');
+                    } else {
+                        favoriteBtn.classList.remove('favorited');
+                    }
+                }
+                
+                // Update favorite count if displayed
+                const favoriteCount = card.querySelector('.favorite-count');
+                if (favoriteCount) {
+                    let currentCount = parseInt(favoriteCount.textContent) || 0;
+                    favoriteCount.textContent = data.favorited ? currentCount + 1 : Math.max(0, currentCount - 1);
+                }
+            });
         } else {
             throw new Error('Failed to toggle favorite');
         }
@@ -7435,3 +9102,709 @@ document.head.appendChild(rippleStyle);
 
 // Initialize ripple effect
 addRippleEffect();
+
+// ==============================================
+// FAVORITES AND CART FUNCTIONALITY
+// ==============================================
+
+// Favorites management functions
+async function loadFavorites() {
+    if (!currentUser) return;
+    
+    try {
+        showLoading(true);
+        const response = await fetch(`${API_BASE}/api/favorites`, {
+            headers: {
+                'Authorization': `Bearer ${localStorage.getItem('authToken')}`
+            }
+        });
+        
+        if (response.ok) {
+            const data = await response.json();
+            displayFavorites(data.favorites || []);
+        } else {
+            showNotification('Không thể tải danh sách yêu thích', 'error');
+        }
+    } catch (error) {
+        console.error('Load favorites error:', error);
+        showNotification('Có lỗi khi tải danh sách yêu thích', 'error');
+    } finally {
+        showLoading(false);
+    }
+}
+
+// Cart management functions
+async function loadCart() {
+    if (!currentUser) return;
+    
+    try {
+        showLoading(true);
+        const cartItems = JSON.parse(localStorage.getItem('petCart') || '[]');
+        displayCart(cartItems);
+    } catch (error) {
+        console.error('Load cart error:', error);
+        showNotification('Có lỗi khi tải giỏ hàng', 'error');
+    } finally {
+        showLoading(false);
+    }
+}
+
+function displayFavorites(favorites) {
+    const container = document.getElementById('favorites-container');
+    if (!container) return;
+    
+    if (favorites.length === 0) {
+        container.innerHTML = `
+            <div class="empty-state">
+                <i class="fas fa-heart" style="font-size: 3rem; color: #ddd; margin-bottom: 1rem;"></i>
+                <p>Chưa có thú cưng nào trong danh sách yêu thích</p>
+            </div>
+        `;
+        return;
+    }
+    
+    container.innerHTML = favorites.map(favorite => createPetItem(favorite)).join('');
+}
+
+function displayCart(cartItems) {
+    const container = document.getElementById('cart-container');
+    if (!container) return;
+    
+    if (cartItems.length === 0) {
+        container.innerHTML = `
+            <div class="empty-state">
+                <i class="fas fa-shopping-cart" style="font-size: 3rem; color: #ddd; margin-bottom: 1rem;"></i>
+                <p>Giỏ hàng trống</p>
+            </div>
+        `;
+        updateCartTotal(0);
+        return;
+    }
+    
+    container.innerHTML = cartItems.map(item => createCartItem(item)).join('');
+    
+    // Calculate and update total
+    const total = cartItems.reduce((sum, item) => sum + (item.price || 0), 0);
+    updateCartTotal(total);
+}
+
+function updateCartTotal(total) {
+    const cartTotalElement = document.getElementById('cart-total');
+    if (cartTotalElement) {
+        cartTotalElement.textContent = formatPrice(total);
+    }
+}
+
+function createCartItem(item) {
+    return `
+        <div class="cart-item">
+            <img src="${getPrimaryImage(item) || 'https://via.placeholder.com/80/ff69b4/ffffff?text=🐾'}" alt="${item.name}">
+            <div class="cart-item-info">
+                <h5>${item.name}</h5>
+                <p class="price">${formatPrice(item.price)}</p>
+            </div>
+            <div class="cart-item-actions">
+                <button onclick="removeFromCart(${item.id})" class="btn-remove">
+                    <i class="fas fa-trash"></i>
+                </button>
+            </div>
+        </div>
+    `;
+}
+
+function removeFromCart(petId) {
+    const cart = JSON.parse(localStorage.getItem('petCart') || '[]');
+    const updatedCart = cart.filter(item => item.id !== petId);
+    localStorage.setItem('petCart', JSON.stringify(updatedCart));
+    
+    // Reload cart display
+    loadCart();
+    updateCartCount();
+    showNotification('Đã xóa khỏi giỏ hàng', 'success');
+}
+
+function updateCartCount() {
+    const cart = JSON.parse(localStorage.getItem('petCart') || '[]');
+    const cartCount = document.querySelector('.cart-count');
+    if (cartCount) {
+        cartCount.textContent = cart.length;
+        cartCount.style.display = cart.length > 0 ? 'block' : 'none';
+    }
+}
+
+function proceedToCheckout() {
+    const cart = JSON.parse(localStorage.getItem('petCart') || '[]');
+    
+    if (cart.length === 0) {
+        showNotification('Giỏ hàng trống', 'warning');
+        return;
+    }
+    
+    // For now, show a development message
+    showNotification('Tính năng thanh toán đang được phát triển', 'info');
+    
+    // In a real implementation, this would:
+    // - Calculate total amount
+    // - Redirect to payment gateway
+    // - Handle payment processing
+    // - Update order status
+}
+
+function calculateCartTotal() {
+    // This would calculate the total amount based on cart items
+    // For now, return 0 since we don't have pricing implemented
+    return 0;
+}
+
+// Knowledge Base Functions
+let knowledgeBaseData = null;
+let kbSearchTimeout = null;
+
+// Load Knowledge Base data
+async function loadKnowledgeBase() {
+    try {
+        const response = await fetch(`${API_BASE}/api/knowledge-base`);
+        if (!response.ok) {
+            throw new Error('Failed to load knowledge base');
+        }
+        
+        knowledgeBaseData = await response.json();
+        
+        // Update popular articles
+        displayPopularArticles();
+        
+        // Update recent articles
+        displayRecentArticles();
+        
+        return knowledgeBaseData;
+    } catch (error) {
+        console.error('Error loading knowledge base:', error);
+        showNotification('Không thể tải dữ liệu Knowledge Base', 'error');
+        return null;
+    }
+}
+
+// Display popular articles
+function displayPopularArticles() {
+    const popularContainer = document.querySelector('.popular-articles');
+    if (!popularContainer || !knowledgeBaseData) return;
+    
+    // Sort by views and take top 5
+    const popularArticles = knowledgeBaseData
+        .sort((a, b) => (b.views || 0) - (a.views || 0))
+        .slice(0, 5);
+    
+    const articlesHtml = popularArticles.map(article => `
+        <div class="article-item" onclick="viewKnowledgeBaseArticle(${article.id})">
+            <h4>${article.title}</h4>
+            <p>${article.content.substring(0, 100)}...</p>
+            <div class="article-meta">
+                <span class="category">${getCategoryLabel(article.category)}</span>
+                <span class="views">${article.views || 0} lượt xem</span>
+            </div>
+        </div>
+    `).join('');
+    
+    popularContainer.innerHTML = articlesHtml;
+}
+
+// Display recent articles
+function displayRecentArticles() {
+    const recentContainer = document.querySelector('.recent-articles');
+    if (!recentContainer || !knowledgeBaseData) return;
+    
+    // Sort by creation date and take top 5
+    const recentArticles = knowledgeBaseData
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+        .slice(0, 5);
+    
+    const articlesHtml = recentArticles.map(article => `
+        <div class="article-item" onclick="viewKnowledgeBaseArticle(${article.id})">
+            <h4>${article.title}</h4>
+            <p>${article.content.substring(0, 100)}...</p>
+            <div class="article-meta">
+                <span class="category">${getCategoryLabel(article.category)}</span>
+                <span class="date">${formatPostDate(article.created_at)}</span>
+            </div>
+        </div>
+    `).join('');
+    
+    recentContainer.innerHTML = articlesHtml;
+}
+
+// Get category label in Vietnamese
+function getCategoryLabel(category) {
+    const categoryLabels = {
+        'account': 'Tài khoản',
+        'pets': 'Thú cưng',
+        'payment': 'Thanh toán',
+        'safety': 'An toàn',
+        'technical': 'Kỹ thuật',
+        'other': 'Khác'
+    };
+    return categoryLabels[category] || category;
+}
+
+// Load articles by category
+function loadKnowledgeBaseCategory(category) {
+    if (!knowledgeBaseData) {
+        loadKnowledgeBase().then(() => {
+            if (knowledgeBaseData) {
+                loadKnowledgeBaseCategory(category);
+            }
+        });
+        return;
+    }
+    
+    const filteredArticles = knowledgeBaseData.filter(article => 
+        article.category === category
+    );
+    
+    displaySearchResults(filteredArticles, `Danh mục: ${getCategoryLabel(category)}`);
+}
+
+// Search Knowledge Base articles
+function searchKnowledgeBase() {
+    const searchInput = document.querySelector('#kb-search-input');
+    const query = searchInput?.value.trim();
+    
+    if (!query || query.length < 2) {
+        hideSearchResults();
+        return;
+    }
+    
+    // Clear previous timeout
+    if (kbSearchTimeout) {
+        clearTimeout(kbSearchTimeout);
+    }
+    
+    // Debounce search
+    kbSearchTimeout = setTimeout(() => {
+        performKnowledgeBaseSearch(query);
+    }, 300);
+}
+
+// Perform the actual search
+function performKnowledgeBaseSearch(query) {
+    if (!knowledgeBaseData) {
+        loadKnowledgeBase().then(() => {
+            if (knowledgeBaseData) {
+                performKnowledgeBaseSearch(query);
+            }
+        });
+        return;
+    }
+    
+    const searchResults = knowledgeBaseData.filter(article => {
+        const titleMatch = article.title.toLowerCase().includes(query.toLowerCase());
+        const contentMatch = article.content.toLowerCase().includes(query.toLowerCase());
+        const tagsMatch = article.tags && article.tags.toLowerCase().includes(query.toLowerCase());
+        
+        return titleMatch || contentMatch || tagsMatch;
+    });
+    
+    displaySearchResults(searchResults, `Kết quả tìm kiếm: "${query}"`);
+}
+
+// Display search results
+function displaySearchResults(results, title) {
+    const searchModal = document.querySelector('#search-results-modal');
+    const resultsContainer = document.querySelector('#search-results-container');
+    const searchTitle = document.querySelector('#search-results-title');
+    
+    if (!searchModal || !resultsContainer) return;
+    
+    searchTitle.textContent = title;
+    
+    if (results.length === 0) {
+        resultsContainer.innerHTML = `
+            <div class="no-results">
+                <i class="fas fa-search"></i>
+                <p>Không tìm thấy kết quả nào</p>
+                <p>Thử sử dụng từ khóa khác hoặc liên hệ hỗ trợ</p>
+            </div>
+        `;
+    } else {
+        const resultsHtml = results.map(article => `
+            <div class="search-result-item" onclick="viewKnowledgeBaseArticle(${article.id}); hideSearchResults();">
+                <h4>${highlightSearchTerm(article.title, getCurrentSearchQuery())}</h4>
+                <p>${highlightSearchTerm(article.content.substring(0, 150), getCurrentSearchQuery())}...</p>
+                <div class="article-meta">
+                    <span class="category">${getCategoryLabel(article.category)}</span>
+                    <span class="views">${article.views || 0} lượt xem</span>
+                </div>
+            </div>
+        `).join('');
+        
+        resultsContainer.innerHTML = resultsHtml;
+    }
+    
+    searchModal.style.display = 'block';
+}
+
+// Get current search query
+function getCurrentSearchQuery() {
+    const searchInput = document.querySelector('#kb-search-input');
+    return searchInput?.value.trim() || '';
+}
+
+// Highlight search terms
+function highlightSearchTerm(text, query) {
+    if (!query) return text;
+    
+    const regex = new RegExp(`(${query})`, 'gi');
+    return text.replace(regex, '<mark>$1</mark>');
+}
+
+// Hide search results
+function hideSearchResults() {
+    const searchModal = document.querySelector('#search-results-modal');
+    if (searchModal) {
+        searchModal.style.display = 'none';
+    }
+}
+
+// View specific Knowledge Base article
+async function viewKnowledgeBaseArticle(articleId) {
+    try {
+        // Find article in cached data first
+        let article = knowledgeBaseData?.find(a => a.id === articleId);
+        
+        if (!article) {
+            // Load fresh data if not found
+            await loadKnowledgeBase();
+            article = knowledgeBaseData?.find(a => a.id === articleId);
+        }
+        
+        if (!article) {
+            showNotification('Không tìm thấy bài viết', 'error');
+            return;
+        }
+        
+        // Update article view count
+        incrementArticleViews(articleId);
+        
+        // Display article in modal
+        displayArticleModal(article);
+        
+    } catch (error) {
+        console.error('Error viewing article:', error);
+        showNotification('Không thể tải bài viết', 'error');
+    }
+}
+
+// Display article in modal
+function displayArticleModal(article) {
+    const modal = document.querySelector('#article-viewer-modal');
+    const title = document.querySelector('#article-title');
+    const content = document.querySelector('#article-content');
+    const tags = document.querySelector('#article-tags');
+    const helpfulBtn = document.querySelector('#article-helpful');
+    const supportBtn = document.querySelector('#article-support');
+    
+    if (!modal || !title || !content) return;
+    
+    title.textContent = article.title;
+    content.innerHTML = formatArticleContent(article.content);
+    
+    // Display tags
+    if (tags && article.tags) {
+        const tagsArray = article.tags.split(',').map(tag => tag.trim());
+        tags.innerHTML = tagsArray.map(tag => 
+            `<span class="tag">${tag}</span>`
+        ).join('');
+    }
+    
+    // Update helpful button
+    if (helpfulBtn) {
+        helpfulBtn.onclick = () => markArticleHelpful(article.id);
+    }
+    
+    // Update support button
+    if (supportBtn) {
+        supportBtn.onclick = () => contactSupportAboutArticle(article.id);
+    }
+    
+    modal.style.display = 'block';
+}
+
+// Format article content
+function formatArticleContent(content) {
+    // Convert line breaks to paragraphs
+    const paragraphs = content.split('\n').filter(p => p.trim());
+    return paragraphs.map(p => `<p>${p}</p>`).join('');
+}
+
+// Close article modal
+function closeArticleModal() {
+    const modal = document.querySelector('#article-viewer-modal');
+    if (modal) {
+        modal.style.display = 'none';
+    }
+}
+
+// Increment article views
+async function incrementArticleViews(articleId) {
+    try {
+        await fetch(`${API_BASE}/api/support/knowledge-base/${articleId}/view`, {
+            method: 'POST'
+        });
+        
+        // Update local cache
+        if (knowledgeBaseData) {
+            const article = knowledgeBaseData.find(a => a.id === articleId);
+            if (article) {
+                article.views = (article.views || 0) + 1;
+            }
+        }
+    } catch (error) {
+        console.error('Error incrementing views:', error);
+    }
+}
+
+// Mark article as helpful
+function markArticleHelpful(articleId) {
+    // This could be extended to track helpful votes
+    showNotification('Cảm ơn phản hồi của bạn!', 'success');
+    
+    // Could implement voting system here
+    try {
+        // Analytics or feedback tracking
+        console.log(`Article ${articleId} marked as helpful`);
+    } catch (error) {
+        console.error('Error marking article helpful:', error);
+    }
+}
+
+// Contact support about article
+function contactSupportAboutArticle(articleId) {
+    const article = knowledgeBaseData?.find(a => a.id === articleId);
+    const subject = article ? `Hỗ trợ về: ${article.title}` : 'Yêu cầu hỗ trợ';
+    
+    // Close article modal
+    closeArticleModal();
+    
+    // Open contact form or redirect to support
+    showNotification('Đang chuyển đến trang hỗ trợ...', 'info');
+    
+    // Could implement:
+    // - Open support chat with pre-filled context
+    // - Redirect to support portal with article context
+    // - Open email client with pre-filled subject
+    
+    setTimeout(() => {
+        window.open('/portal/support/support.html', '_blank');
+    }, 1000);
+}
+
+// Share article
+function shareKnowledgeBaseArticle() {
+    const modal = document.querySelector('#article-viewer-modal');
+    const title = document.querySelector('#article-title')?.textContent;
+    
+    if (!title) return;
+    
+    // Simple sharing - could be extended with social media APIs
+    if (navigator.share) {
+        navigator.share({
+            title: title,
+            text: 'Bài viết hữu ích từ HiPet Knowledge Base',
+            url: window.location.href
+        }).catch(console.error);
+    } else {
+        // Fallback: copy to clipboard
+        const url = window.location.href;
+        navigator.clipboard.writeText(url).then(() => {
+            showNotification('Đã sao chép link bài viết', 'success');
+        }).catch(() => {
+            showNotification('Không thể sao chép link', 'error');
+        });
+    }
+}
+
+// Initialize Knowledge Base when page loads
+document.addEventListener('DOMContentLoaded', function() {
+    // Load Knowledge Base data
+    loadKnowledgeBase();
+    
+    // Setup search input
+    const searchInput = document.querySelector('#kb-search-input');
+    if (searchInput) {
+        searchInput.addEventListener('input', searchKnowledgeBase);
+        searchInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                searchKnowledgeBase();
+            }
+        });
+    }
+    
+    // Setup modal close buttons
+    const modals = ['#article-viewer-modal', '#search-results-modal'];
+    modals.forEach(modalSelector => {
+        const modal = document.querySelector(modalSelector);
+        if (modal) {
+            // Close on outside click
+            modal.addEventListener('click', function(e) {
+                if (e.target === modal) {
+                    modal.style.display = 'none';
+                }
+            });
+            
+            // Close on close button
+            const closeBtn = modal.querySelector('.close');
+            if (closeBtn) {
+                closeBtn.addEventListener('click', function() {
+                    modal.style.display = 'none';
+                });
+            }
+        }
+    });
+});
+
+// Support Chat Functions
+let chatMessages = [];
+let isChatMinimized = false;
+
+function openSupportChat() {
+    const chatPopup = document.querySelector('#support-chat-popup');
+    const chatButton = document.querySelector('#support-chat-button');
+    
+    if (chatPopup) {
+        chatPopup.style.display = 'flex';
+        // Hide notification badge
+        const notification = document.querySelector('#chat-notification');
+        if (notification) {
+            notification.style.display = 'none';
+        }
+        
+        // Focus on input
+        setTimeout(() => {
+            const input = document.querySelector('#chat-input-modern');
+            if (input) input.focus();
+        }, 400);
+    }
+}
+
+function closeSupportChat() {
+    const chatPopup = document.querySelector('#support-chat-popup');
+    if (chatPopup) {
+        chatPopup.style.display = 'none';
+    }
+}
+
+function minimizeSupportChat() {
+    const chatPopup = document.querySelector('#support-chat-popup');
+    const chatButton = document.querySelector('#support-chat-button');
+    
+    if (chatPopup) {
+        chatPopup.style.display = 'none';
+        isChatMinimized = true;
+        
+        // Show notification badge to indicate minimized chat
+        const notification = document.querySelector('#chat-notification');
+        if (notification) {
+            notification.style.display = 'flex';
+            notification.querySelector('span').textContent = '!';
+        }
+    }
+}
+
+function sendQuickReply(message) {
+    addChatMessage(message, 'user');
+    
+    // No more bot responses - messages go to support agents via WebSocket
+}
+
+function sendChatMessage() {
+    const input = document.querySelector('#chat-input-modern');
+    const message = input.value.trim();
+    
+    if (message) {
+        addChatMessage(message, 'user');
+        input.value = '';
+        
+        // No more bot responses - messages go to support agents via WebSocket
+    }
+}
+
+function handleChatKeyPress(event) {
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        sendChatMessage();
+    }
+}
+
+function addChatMessage(message, sender) {
+    const messagesContainer = document.querySelector('#chat-messages-container');
+    if (!messagesContainer) return;
+    
+    const messageElement = document.createElement('div');
+    messageElement.className = `chat-message ${sender}`;
+    
+    const time = new Date().toLocaleTimeString('vi-VN', { 
+        hour: '2-digit', 
+        minute: '2-digit' 
+    });
+    
+    if (sender === 'user') {
+        messageElement.innerHTML = `
+            <div class="message-content user-message">
+                <p>${message}</p>
+                <span class="message-time">${time}</span>
+            </div>
+            <div class="message-avatar">
+                <i class="fas fa-user"></i>
+            </div>
+        `;
+    } else {
+        messageElement.innerHTML = `
+            <div class="message-avatar">
+                <i class="fas fa-robot"></i>
+            </div>
+            <div class="message-content bot-message">
+                <p>${message}</p>
+                <span class="message-time">${time}</span>
+            </div>
+        `;
+    }
+    
+    messagesContainer.appendChild(messageElement);
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    
+    // Store message
+    chatMessages.push({ message, sender, time });
+}
+
+function requestHumanSupport() {
+    addChatMessage('Bạn đã yêu cầu chuyển đến nhân viên hỗ trợ.', 'bot');
+    
+    setTimeout(() => {
+        addChatMessage('Một nhân viên hỗ trợ sẽ liên hệ với bạn trong vòng 2-3 phút. Vui lòng chờ trong giây lát...', 'bot');
+    }, 1000);
+    
+    // In real implementation, this would connect to live chat system
+    showNotification('Đã chuyển yêu cầu đến nhân viên hỗ trợ', 'info');
+}
+
+function rateChatExperience() {
+    const rating = prompt('Đánh giá trải nghiệm chat (1-5 sao):');
+    if (rating && rating >= 1 && rating <= 5) {
+        addChatMessage(`Cảm ơn bạn đã đánh giá ${rating} sao! Phản hồi của bạn giúp chúng tôi cải thiện dịch vụ.`, 'bot');
+        showNotification('Cảm ơn đánh giá của bạn!', 'success');
+    }
+}
+
+// Help Center specific functions
+function openContactForm() {
+    // This could open a contact form modal or redirect
+    showNotification('Đang mở form liên hệ...', 'info');
+    // Could implement contact form here
+}
+
+function scrollToSection(sectionId) {
+    const section = document.getElementById(sectionId);
+    if (section) {
+        section.scrollIntoView({ behavior: 'smooth' });
+    }
+}
